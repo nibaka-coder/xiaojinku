@@ -418,7 +418,38 @@ export function isAmortized(t: Transaction): boolean {
   return !!t.amortize_months && t.amortize_months > 0 && !!t.amortize_start_ym
 }
 
-// 任意区间收支汇总：支出按摊销口径（不含信用还款、投资转账）
+// ===== 实际收付口径（统计页主口径） =====
+// 支出按发生当期全额计入、不做分摊，与流水页统计条、现金余额、结余一致。
+// 分期摊销的成本口径由下面的 periodSummary / monthlySummary / trend 提供，在统计页单独展示。
+function isDailyExpense(t: Transaction): boolean {
+  return t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer
+}
+
+export function actualPeriodSummary(start: number, end: number, txns: Transaction[]): MonthlySummary {
+  let income = 0
+  let expense = 0
+  for (const t of txns) {
+    const ts = new Date(t.datetime).getTime()
+    if (ts < start || ts > end) continue
+    if (t.type === 'income') {
+      if (!t.is_investment_transfer) income += t.amount
+    } else if (isDailyExpense(t)) {
+      expense += t.amount
+    }
+  }
+  return { income, expense, net: income - expense }
+}
+
+export function actualMonthlySummary(ymStr: string, txns: Transaction[]): MonthlySummary {
+  const { start, end } = monthRange(ymStr)
+  return actualPeriodSummary(start, end, txns)
+}
+
+export function actualTrend(months: string[], txns: Transaction[]): TrendPoint[] {
+  return months.map((m) => ({ ym: m, ...actualMonthlySummary(m, txns) }))
+}
+
+// 任意区间收支汇总：支出按摊销口径（不含信用还款、投资转账）— 成本口径专用
 export function periodSummary(start: number, end: number, txns: Transaction[]): MonthlySummary {
   let income = 0
   let expense = 0
@@ -511,6 +542,38 @@ export function categoryBreakdownRange(
     if (!amt) continue
     const cid = t.category_id ?? 'unknown'
     map.set(cid, (map.get(cid) ?? 0) + amt)
+  }
+  const catMap = new Map(categories.map((c) => [c.id, c]))
+  const slices: CategorySlice[] = []
+  for (const [cid, amount] of map) {
+    const category = catMap.get(cid) ?? {
+      id: cid,
+      name: '未分类',
+      type: 'expense' as const,
+      icon: '❓',
+      color: '#9aa0b0',
+      is_system: false,
+      order: 999,
+    }
+    slices.push({ category, amount })
+  }
+  return slices.sort((a, b) => b.amount - a.amount)
+}
+
+// 任意区间支出分类占比（实际收付口径）
+export function actualCategoryBreakdownRange(
+  start: number,
+  end: number,
+  txns: Transaction[],
+  categories: Category[]
+): CategorySlice[] {
+  const map = new Map<string, number>()
+  for (const t of txns) {
+    if (t.type !== 'expense' || t.is_repayment || t.is_investment_transfer) continue
+    const ts = new Date(t.datetime).getTime()
+    if (ts < start || ts > end) continue
+    const cid = t.category_id ?? 'unknown'
+    map.set(cid, (map.get(cid) ?? 0) + t.amount)
   }
   const catMap = new Map(categories.map((c) => [c.id, c]))
   const slices: CategorySlice[] = []

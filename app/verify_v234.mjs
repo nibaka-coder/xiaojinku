@@ -1,5 +1,5 @@
-// v2.33 专项验证：概览页移除、默认落在记账页（承接 v2.32 的净资产口径断言）
-// A) calc 纯函数口径  B) 真渲染：导航四项、路由重定向、负债页可达、浅/暗无溢出
+// v2.34 专项验证：记账页只留支出/收入，统计主口径改实际收付，摊销成本单独展示
+// A) calc 纯函数口径（含实际收付 vs 摊销两套）  B) 真渲染：导航、路由、表单、统计、浅/暗无溢出
 import esbuild from 'esbuild'
 import os from 'node:os'
 import path from 'node:path'
@@ -59,10 +59,43 @@ const trend = C.netWorthTrend(['2026-06', '2026-07'], txns, [loan], 0)
 ok('走势无 invest 字段', trend.every((p) => !('invest' in p)))
 ok('走势 = 现金 − 负债', trend.every((p) => near(p.net, p.cash - p.debt)), JSON.stringify(trend.map((p) => p.net)))
 
+// ===== A2) 实际收付 / 摊销成本口径分离 =====
+console.log('\n=== A2) 实际收付 / 摊销成本口径分离 ===')
+{
+  const start = new Date(2026, 5, 1).getTime()
+  const end = new Date(2026, 6, 1).getTime() - 1
+  const amort = {
+    id: 'am1', datetime: '2026-06-15T02:00:00.000Z', type: 'expense',
+    amount: 12000, currency: 'CNY', fund_source: 'cash', category_id: 'cat_shop',
+    amortize_start_ym: '2026-06', amortize_months: 12, created_at: now, updated_at: now,
+  }
+  const inc = {
+    ...amort, id: 'inc1', type: 'income', amount: 18500,
+    datetime: '2026-06-01T02:00:00.000Z', category_id: undefined,
+    amortize_start_ym: undefined, amortize_months: undefined,
+  }
+  const two = [inc, amort]
+  const a = C.actualPeriodSummary(start, end, two)
+  const c = C.periodSummary(start, end, two)
+  ok('实际收付：支出 12000', near(a.expense, 12000), `实际 ${a.expense}`)
+  ok('实际收付：结余 = 18500 − 12000 = 6500', near(a.net, 6500), `实际 ${a.net}`)
+  ok('成本口径：支出 1000（1/12）', near(c.expense, 1000), `实际 ${c.expense}`)
+  ok('两套口径互不覆盖', !near(a.net, c.net) && !near(a.expense, c.expense))
+  const ta = C.actualTrend(['2026-06', '2026-07'], two)
+  const tc = C.trend(['2026-06', '2026-07'], two)
+  ok('实际趋势：6 月 12000 / 7 月 0', near(ta[0].expense, 12000) && near(ta[1].expense, 0))
+  ok('摊销趋势：两月各 1000', near(tc[0].expense, 1000) && near(tc[1].expense, 1000))
+  const cats = [{ id: 'cat_shop', name: '购物', type: 'expense', icon: '❓', color: '#ccc', is_system: false, order: 1 }]
+  ok('实际分类占比 = 12000', near(C.actualCategoryBreakdownRange(start, end, two, cats)[0].amount, 12000))
+  ok('摊销分类占比 = 1000', near(C.categoryBreakdownRange(start, end, two, cats)[0].amount, 1000))
+  ok('月摊额函数 = 1000', near(C.amortizedExpenseInMonth(amort, '2026-06'), 1000))
+  ok('净资产/现金不受摊销影响', near(C.netWorth(two, [], 0), 6500), `实际 ${C.netWorth(two, [], 0)}`)
+}
+
 // ===== B) 真渲染 =====
 console.log('\n=== B) 真渲染 ===')
 const dist = path.resolve('dist')
-const shots = path.resolve('../.workbuddy/ui-shots-v233')
+const shots = path.resolve('../.workbuddy/ui-shots-v234')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
@@ -114,15 +147,37 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
     ok(`${tag} 底栏四项`, JSON.stringify(p.tabs) === JSON.stringify(['记账', '负债', '投资', '设置']), JSON.stringify(p.tabs))
     ok(`${tag} 无概览入口`, !p.tabs.includes('概览') && !p.header.includes('概览'))
     if (tag === '390-light') {
-      // 设置页的「净资产速览」是刻意保留的明细入口，不算概览残留
-      const banned = route === '/settings'
-        ? ['走势', '本年累计', '独立模块，不计入上方净资产']
-        : ['净资产', '走势', '本年累计', '独立模块，不计入上方净资产']
-      ok(`${route} 已无概览汇总内容`, !banned.some((k) => p.main.includes(k)), p.main.slice(0, 80).replace(/\n/g, ' | '))
+      ok(`${route} 已无概览汇总内容`, !['走势', '本年累计', '独立模块，不计入上方净资产'].some((k) => p.main.includes(k)), p.main.slice(0, 80).replace(/\n/g, ' | '))
     }
     if (route === '/add' && tag === '390-light') {
       ok('记账页顶栏显示「记账」', p.header.includes('记账'), p.header)
+      const modes = await page.evaluate(() => {
+        const seg = document.querySelector('main .seg-quiet')
+        return seg ? [...seg.querySelectorAll('button')].map((b) => b.innerText.trim()) : []
+      })
+      ok('模式只剩支出 / 收入', JSON.stringify(modes) === JSON.stringify(['支出', '收入']), JSON.stringify(modes))
+      ok('已无资金来源 / 还款 / 转账', !['资金来源', '还款', '转账'].some((k) => p.main.includes(k)))
+      ok('按区间摊销仍保留', p.main.includes('按区间摊销'))
       await page.screenshot({ path: path.join(shots, '390-add.png') })
+    }
+    if (route === '/transactions' && tag === '390-light') {
+      ok('流水页无来源筛选字样', !p.main.includes('全部来源') && !p.main.includes('信用贷款'))
+      await page.evaluate(() => {
+        const b = [...document.querySelectorAll('button')].find((x) => (x.innerText || '').includes('筛选'))
+        if (b) b.click()
+      })
+      await new Promise((r) => setTimeout(r, 350))
+      const panel = await page.evaluate(() => document.querySelector('.filter-panel')?.innerText ?? '')
+      ok('筛选面板已无「来源」行', !panel.includes('来源'), panel.replace(/\n/g, ' | ').slice(0, 100))
+      ok('筛选面板仍有类型 / 时间', panel.includes('类型') && panel.includes('时间'))
+    }
+    if (route === '/statistics' && tag === '390-light') {
+      ok('统计页显示「结余」', p.main.includes('结余'))
+      ok('统计页不再叫「净额」', !p.main.includes('净额'))
+      ok('主口径标注实际收付', p.main.includes('按实际收付计算'))
+      ok('摊销成本单独成卡', p.main.includes('分期摊销 · 成本口径'))
+      ok('两套口径互不影响有说明', p.main.includes('现金与净资产不受影响'))
+      await page.screenshot({ path: path.join(shots, '390-statistics.png') })
     }
     if (route === '/liabilities' && tag === '390-light') {
       ok('负债页独立可达', p.main.includes('长期负债') && p.header.includes('负债'), p.header)
@@ -165,6 +220,54 @@ const aside = await page.evaluate(() => document.querySelector('aside')?.innerTe
 ok('桌面侧栏含独立「负债」项', aside.includes('负债'), aside.slice(0, 120))
 ok('桌面侧栏已无「概览」', !aside.includes('概览'), aside.slice(0, 120))
 await page.screenshot({ path: path.join(shots, 'desktop-add.png') })
+
+// 注入一笔分期摊销交易，验证统计页确实能列出摊销后的每月成本
+const injected = await page.evaluate(async () => {
+  const db = await new Promise((res, rej) => {
+    const r = indexedDB.open('keyval-store')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
+  const store = db.transaction('keyval', 'readwrite').objectStore('keyval')
+  const cur = await new Promise((res, rej) => {
+    const q = store.get('xiaojinku-store')
+    q.onsuccess = () => res(q.result)
+    q.onerror = () => rej(q.error)
+  })
+  if (!cur) return false
+  const p = JSON.parse(cur)
+  const d = new Date()
+  const ymStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+  const dt = new Date(d.getFullYear(), d.getMonth(), 5, 10, 0).toISOString()
+  p.state.transactions.push({
+    id: 'txn_amort_v234', datetime: dt, type: 'expense', amount: 12000,
+    currency: 'CNY', fund_source: 'cash',
+    category_id: (p.state.categories || []).find((c) => c.type === 'expense')?.id,
+    amortize_start_ym: ymStr, amortize_months: 12, note: '车险（验证用）',
+    created_at: dt, updated_at: dt,
+  })
+  await new Promise((res, rej) => {
+    const q = store.put(JSON.stringify(p), 'xiaojinku-store')
+    q.onsuccess = () => res(true)
+    q.onerror = () => rej(q.error)
+  })
+  return true
+})
+ok('注入一笔 12000 / 12 期的摊销支出', injected === true)
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+await goto('/statistics')
+const st = await probe()
+ok('摊销卡片列出月摊 ¥1,000.00', st.main.includes('月摊') && st.main.includes('1,000.00'), st.main.slice(-260).replace(/\n/g, ' | '))
+ok('摊销卡片列出期数与起摊月', st.main.includes('共 12 期'))
+ok('摊销卡片列出本期计入额', st.main.includes('计入'))
+ok('主卡仍显示结余（实际收付）', st.main.includes('结余'))
+await page.screenshot({ path: path.join(shots, '390-statistics-amort.png') })
+await page.evaluate(() => {
+  const h = [...document.querySelectorAll('h2')].find((x) => (x.innerText || '').includes('分期摊销'))
+  if (h) h.scrollIntoView({ block: 'start' })
+})
+await new Promise((r) => setTimeout(r, 350))
+await page.screenshot({ path: path.join(shots, '390-amort-card.png') })
 
 ok('全程无控制台/页面报错', errors.length === 0, errors.slice(0, 3).join(' | '))
 await browser.close()

@@ -4,23 +4,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '@/store/useStore'
 import Modal from '@/components/Modal'
 import { todayDateISO, nowLocalISO } from '@/lib/date'
-import { liabilityCurrentBalance } from '@/lib/calc'
 import { fmtMoney } from '@/lib/money'
-import type { FundSource } from '@/types'
 
 type TxnType = 'expense' | 'income'
 
-type Mode = 'expense' | 'income' | 'repayment' | 'transfer'
-const MODES: { key: Mode; label: string }[] = [
+const MODES: { key: TxnType; label: string }[] = [
   { key: 'expense', label: '支出' },
   { key: 'income', label: '收入' },
-  { key: 'repayment', label: '还款' },
-  { key: 'transfer', label: '转账' },
-]
-
-const FUND_SOURCES: { key: FundSource; label: string; icon: string }[] = [
-  { key: 'cash', label: '现金', icon: '💵' },
-  { key: 'credit', label: '信用贷款', icon: '💳' },
 ]
 
 export default function AddTransaction() {
@@ -30,41 +20,33 @@ export default function AddTransaction() {
 
   const categories = useStore((s) => s.categories)
   const transactions = useStore((s) => s.transactions)
-  const liabilities = useStore((s) => s.liabilities)
   const addTransaction = useStore((s) => s.addTransaction)
   const updateTransaction = useStore((s) => s.updateTransaction)
   const deleteTransaction = useStore((s) => s.deleteTransaction)
 
   const [type, setType] = useState<TxnType>('expense')
   const [amountStr, setAmountStr] = useState('')
-  const [fundSource, setFundSource] = useState<FundSource>('cash')
   const [categoryId, setCategoryId] = useState('')
   const [payee, setPayee] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(todayDateISO())
-  const [isRepayment, setIsRepayment] = useState(false)
-  const [isTransfer, setIsTransfer] = useState(false)
-  const [transferDir, setTransferDir] = useState<'out' | 'in'>('out')
-  const [repayTarget, setRepayTarget] = useState('')
-  // 摊销：车险/年度会员等一次性支出，按区间分摊到每月成本（仅影响统计口径）
+  // 摊销：车险/年度会员等一次性支出，按区间分摊到每月成本（仅影响统计的成本口径）
   const [amortizeOn, setAmortizeOn] = useState(false)
   const [amortizeStartYm, setAmortizeStartYm] = useState(() => todayDateISO().slice(0, 7))
   const [amortizeMonths, setAmortizeMonths] = useState('12')
   const [showMore, setShowMore] = useState(false)
   const [showDelConfirm, setShowDelConfirm] = useState(false)
-  const mode: Mode = isRepayment ? 'repayment' : isTransfer ? 'transfer' : type
 
-  // 还款对象下拉：信用池 + 各长期负债（信用池永远存在）
-  const liabOptions = useMemo(() => {
-    const arr = liabilities.map((l) => ({ id: l.id, name: l.name, icon: l.icon ?? '📦', kind: l.kind }))
-    if (!arr.some((o) => o.kind === 'credit')) {
-      arr.unshift({ id: 'credit_pool', name: '信用贷款', icon: '💳', kind: 'credit' as const })
+  // 历史上已有还款 / 投资转账交易：编辑时保留其标记，避免一保存就把旧账的口径改掉
+  const legacyFlags = useMemo(() => {
+    const t = transactions.find((x) => x.id === editId)
+    if (!t) return {}
+    return {
+      is_repayment: t.is_repayment,
+      liability_id: t.liability_id,
+      is_investment_transfer: t.is_investment_transfer,
     }
-    return arr
-  }, [liabilities])
-  const effectiveTarget = repayTarget || liabOptions[0]?.id || 'credit_pool'
-  const targetObj = liabilities.find((l) => l.id === effectiveTarget)
-  const targetBalance = targetObj ? liabilityCurrentBalance(targetObj, transactions) : 0
+  }, [editId, transactions])
 
   useEffect(() => {
     if (!editId) return
@@ -72,14 +54,9 @@ export default function AddTransaction() {
     if (!t) return
     setType(t.type)
     setAmountStr(String(t.amount))
-    setFundSource(t.fund_source)
     setCategoryId(t.category_id || '')
     setPayee(t.payee || '')
     setNote(t.note || '')
-    setIsRepayment(!!t.is_repayment)
-    setIsTransfer(!!t.is_investment_transfer)
-    setTransferDir(t.type === 'income' ? 'in' : 'out')
-    setRepayTarget(t.liability_id || '')
     setDate(t.datetime.slice(0, 10))
     setAmortizeOn(!!t.amortize_months && !!t.amortize_start_ym)
     setAmortizeStartYm(t.amortize_start_ym || t.datetime.slice(0, 7))
@@ -97,10 +74,9 @@ export default function AddTransaction() {
   const activeCats = type === 'income' ? incomeCats : expenseCats
 
   const amount = parseFloat(amountStr) || 0
-  const canSave = amount > 0 && (isRepayment ? !!effectiveTarget : isTransfer ? true : !!categoryId)
-  const finalType: TxnType = isTransfer ? (transferDir === 'out' ? 'expense' : 'income') : type
-  // 摊销：仅普通支出可用（还款与投资转账不摊销）
-  const canAmortize = amortizeOn && finalType === 'expense' && !isRepayment && !isTransfer
+  // 历史特殊交易没有分类，也允许保存修改
+  const canSave = amount > 0 && (!!categoryId || !!legacyFlags.is_repayment || !!legacyFlags.is_investment_transfer)
+  const canAmortize = amortizeOn && type === 'expense'
   const months = Math.max(1, Math.floor(Number(amortizeMonths) || 0))
   const perMonth = canAmortize && months > 0 ? amount / months : 0
   const endYm = (() => {
@@ -114,18 +90,15 @@ export default function AddTransaction() {
     if (!canSave) return
     const dt = `${date}T${nowLocalISO().slice(11)}`
     const base = {
-      type: finalType,
+      type,
       amount,
       currency: 'CNY' as const,
-      fund_source: finalType === 'income' ? 'cash' : fundSource,
-      category_id: isRepayment || isTransfer ? undefined : categoryId || undefined,
-      payee: finalType === 'income' ? undefined : payee || undefined,
+      fund_source: 'cash' as const,
+      category_id: categoryId || undefined,
+      payee: type === 'income' ? undefined : payee || undefined,
       note: note || undefined,
       datetime: dt,
-      is_repayment: isRepayment || undefined,
-      liability_id: isRepayment ? effectiveTarget : undefined,
-      is_investment_transfer: isTransfer || undefined,
-      // 摊销仅在支出（非还款/转账）时生效
+      ...legacyFlags,
       amortize_start_ym: canAmortize ? amortizeStartYm : undefined,
       amortize_months: canAmortize ? months : undefined,
     }
@@ -163,23 +136,10 @@ export default function AddTransaction() {
           <button
             key={m.key}
             onClick={() => {
-              if (m.key === 'repayment') {
-                setIsRepayment(true)
-                setIsTransfer(false)
-                setType('expense')
-              } else if (m.key === 'transfer') {
-                setIsTransfer(true)
-                setIsRepayment(false)
-                setTransferDir('out')
-                setFundSource('cash')
-              } else {
-                setIsRepayment(false)
-                setIsTransfer(false)
-                setType(m.key)
-              }
+              setType(m.key)
               setCategoryId('')
             }}
-            className={`seg-quiet-item whitespace-nowrap ${mode === m.key ? 'seg-quiet-item-active' : ''}`}
+            className={`seg-quiet-item whitespace-nowrap ${type === m.key ? 'seg-quiet-item-active' : ''}`}
           >
             {m.label}
           </button>
@@ -201,75 +161,34 @@ export default function AddTransaction() {
         </div>
       </div>
 
-      {isTransfer && (
-        <div className="space-y-3">
-          <div className="seg-quiet">
+      <div>
+        <label className="label">分类</label>
+        <div className="grid grid-cols-4 gap-2">
+          {activeCats.map((c) => (
             <button
-              onClick={() => setTransferDir('out')}
-              className={`seg-quiet-item ${transferDir === 'out' ? 'seg-quiet-item-active' : ''}`}
+              key={c.id}
+              onClick={() => setCategoryId(c.id)}
+              className={`flex flex-col items-center gap-1 py-2 rounded-xl border text-xs transition ${
+                categoryId === c.id ? 'border-0 text-white' : 'border-soft text-sub hover:bg-card-2'
+              }`}
+              style={
+                categoryId === c.id
+                  ? { background: 'var(--accent)', boxShadow: '0 4px 14px var(--accent-soft)' }
+                  : undefined
+              }
             >
-              转出（现金 → 券商）
+              <span className="text-xl"><Glyph value={c.icon} size={20} /></span>
+              <span>{c.name}</span>
             </button>
-            <button
-              onClick={() => setTransferDir('in')}
-              className={`seg-quiet-item ${transferDir === 'in' ? 'seg-quiet-item-active' : ''}`}
-            >
-              回收（券商 → 现金）
-            </button>
-          </div>
-          <div className="card-2 text-sm" style={{ color: 'var(--accent-strong)', background: 'var(--accent-soft)' }}>
-            <Icon name="pin" size={14} style={{ verticalAlign: '-2px' }} /> 投资转账只影响现金余额，不计入日常开销、预算与分类统计。买股选「转出」，卖出回款选「回收」。
-          </div>
+          ))}
         </div>
-      )}
-
-      {!isRepayment && !isTransfer && (
-        <div>
-          <label className="label">分类</label>
-          <div className="grid grid-cols-4 gap-2">
-            {activeCats.map((c) => (
-              <button
-                key={c.id}
-                onClick={() => setCategoryId(c.id)}
-                className={`flex flex-col items-center gap-1 py-2 rounded-xl border text-xs transition ${
-                  categoryId === c.id ? 'border-0 text-white' : 'border-soft text-sub hover:bg-card-2'
-                }`}
-                style={
-                  categoryId === c.id
-                    ? { background: 'var(--accent)', boxShadow: '0 4px 14px var(--accent-soft)' }
-                    : undefined
-                }
-              >
-                <span className="text-xl"><Glyph value={c.icon} size={20} /></span>
-                <span>{c.name}</span>
-              </button>
-            ))}
-          </div>
-          {activeCats.length === 0 && (
-            <p className="text-xs text-faint mt-1">暂无分类，请到「设置 → 分类管理」添加</p>
-          )}
-        </div>
-      )}
-
-      {!isRepayment && !isTransfer && type === 'expense' && (
-        <div>
-          <label className="label">资金来源</label>
-          <div className="seg-quiet">
-            {FUND_SOURCES.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setFundSource(f.key)}
-                className={`seg-quiet-item ${fundSource === f.key ? 'seg-quiet-item-active' : ''}`}
-              >
-                <Glyph value={f.icon} size={15} style={{ verticalAlign: '-2px' }} /> {f.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
+        {activeCats.length === 0 && (
+          <p className="text-xs text-faint mt-1">暂无分类，请到「设置 → 分类管理」添加</p>
+        )}
+      </div>
 
       {/* 摊销：车险 / 年度会员等按区间分摊成本（仅支出；收入不显示） */}
-      {!isRepayment && !isTransfer && type === 'expense' && (
+      {type === 'expense' && (
         <div className="space-y-2">
           <button
             type="button"
@@ -319,32 +238,10 @@ export default function AddTransaction() {
                 <strong>{fmtMoney(perMonth, 'CNY')}</strong>
                 {amount > 0 && `（总额 ${fmtMoney(amount, 'CNY')}）`}。
                 <br />
-                现金余额与净资产仍按今日实际支出 <strong>{fmtMoney(amount, 'CNY')}</strong> 计算，仅统计口径按月分摊。
+                结余、流水与现金余额仍按今日实际支出 <strong>{fmtMoney(amount, 'CNY')}</strong> 计算，摊销只在统计页单独展示成本口径。
               </div>
             </>
           )}
-        </div>
-      )}
-
-      {isRepayment && (
-        <div className="space-y-3">
-          <div>
-            <label className="label">还款对象</label>
-            <select
-              className="input"
-              value={effectiveTarget}
-              onChange={(e) => setRepayTarget(e.target.value)}
-            >
-              {liabOptions.map((o) => (
-                <option key={o.id} value={o.id}>
-                  <Glyph value={o.icon} size={15} style={{ verticalAlign: '-2px' }} /> {o.name}
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="card-2 text-sm" style={{ color: 'var(--credit-text)', background: 'var(--credit-soft)' }}>
-            <Icon name="check" size={14} style={{ verticalAlign: '-2px' }} /> 这是一笔还款：将从现金扣减，并冲减「{targetObj?.name ?? '信用贷款'}」当前待还 {fmtMoney(targetBalance, 'CNY')}。
-          </div>
         </div>
       )}
 

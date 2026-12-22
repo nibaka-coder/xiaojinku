@@ -9,18 +9,12 @@ import { fmtMoney } from '@/lib/money'
 import { isAmortized } from '@/lib/calc'
 
 type TypeFilter = 'all' | 'expense' | 'income'
-type SourceFilter = 'all' | 'cash' | 'credit'
 type RangeKey = 'month' | '3m' | '6m' | '1y' | 'custom'
 
 const TYPE_FILTERS: { key: TypeFilter; label: string }[] = [
   { key: 'all', label: '全部' },
   { key: 'expense', label: '支出' },
   { key: 'income', label: '收入' },
-]
-const SOURCE_FILTERS: { key: SourceFilter; label: string }[] = [
-  { key: 'all', label: '全部来源' },
-  { key: 'cash', label: '现金' },
-  { key: 'credit', label: '信用贷款' },
 ]
 // 时间范围常驻一行；「自定义」收进筛选面板，避免首屏堆四行控件
 const RANGES: { key: RangeKey; label: string }[] = [
@@ -45,7 +39,6 @@ export default function Transactions() {
   const curYm = ym(new Date())
   const [q, setQ] = useState('')
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  const [sourceFilter, setSourceFilter] = useState<SourceFilter>('all')
   const [range, setRange] = useState<RangeKey>('month')
   const [showFilters, setShowFilters] = useState(false)
   const [customStart, setCustomStart] = useState(curYm)
@@ -55,10 +48,9 @@ export default function Transactions() {
   const activeFilterCount = useMemo(() => {
     let n = 0
     if (typeFilter !== 'all') n++
-    if (sourceFilter !== 'all') n++
     if (range === 'custom') n++
     return n
-  }, [typeFilter, sourceFilter, range])
+  }, [typeFilter, range])
 
   const { rangeStart, rangeEnd } = useMemo(() => {
     let m: string[]
@@ -78,7 +70,6 @@ export default function Transactions() {
   const list = useMemo(() => {
     let arr = [...transactions]
     if (typeFilter !== 'all') arr = arr.filter((t) => t.type === typeFilter)
-    if (sourceFilter !== 'all') arr = arr.filter((t) => t.fund_source === sourceFilter)
     const s = q.trim().toLowerCase()
     if (s) {
       arr = arr.filter(
@@ -95,7 +86,7 @@ export default function Transactions() {
     })
     arr.sort((a, b) => new Date(b.datetime).getTime() - new Date(a.datetime).getTime())
     return arr
-  }, [transactions, typeFilter, sourceFilter, q, rangeStart, rangeEnd])
+  }, [transactions, typeFilter, q, rangeStart, rangeEnd])
 
   const groups = useMemo(() => {
     const m = new Map<string, typeof list>()
@@ -168,7 +159,7 @@ export default function Transactions() {
         ))}
       </div>
 
-      {/* 类型 / 来源 / 自定义时间：按需展开 */}
+      {/* 类型 / 自定义时间：按需展开 */}
       {showFilters && (
         <div className="card filter-panel">
           <div className="fp-row">
@@ -178,18 +169,6 @@ export default function Transactions() {
                 key={f.key}
                 onClick={() => setTypeFilter(f.key)}
                 className={`chip ${typeFilter === f.key ? 'chip-active' : ''}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <div className="fp-row">
-            <span className="fp-label">来源</span>
-            {SOURCE_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setSourceFilter(f.key)}
-                className={`chip ${sourceFilter === f.key ? 'chip-active' : ''}`}
               >
                 {f.label}
               </button>
@@ -251,13 +230,8 @@ export default function Transactions() {
                   const cat = t.category_id ? catMap.get(t.category_id) : undefined
                   const sign = t.type === 'income' ? '+' : '−'
                   const isXfer = !!t.is_investment_transfer
-                  const sourceTag = t.is_repayment
-                    ? '信用还款'
-                    : isXfer
-                    ? '投资转账'
-                    : t.fund_source === 'credit'
-                    ? '信用'
-                    : '现金'
+                  // 资金来源已废弃；只给历史还款 / 投资转账留个标记，避免旧账被误读
+                  const legacyTag = t.is_repayment ? '信用还款' : isXfer ? '投资转账' : ''
                   const glyph = t.is_repayment
                     ? 'card'
                     : isXfer
@@ -287,7 +261,7 @@ export default function Transactions() {
                               : t.payee || '交易')}
                         </div>
                         <div className="lr-meta">
-                          {fmtTime(t.datetime)} · {sourceTag}
+                          {fmtTime(t.datetime)}{legacyTag && ` · ${legacyTag}`}
                           {isAmortized(t) && (
                             <span className="ml-1.5" style={{ color: 'var(--accent-strong)' }}>
                               · 摊销{t.amortize_months}期（{t.amortize_start_ym} 起，月摊{' '}
