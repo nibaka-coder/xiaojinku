@@ -81,6 +81,17 @@ export default function Statistics() {
     [rangeStart, rangeEnd, transactions]
   )
 
+  // 现金口径对账：长期负债还款为筹资性流出，单独汇总，不进收入/支出/收支结余
+  const loanRepayment = useMemo(() => {
+    let sum = 0
+    for (const t of transactions) {
+      if (!t.is_repayment || !t.liability_id || t.liability_id === 'credit_pool') continue
+      const ts = new Date(t.datetime).getTime()
+      if (ts >= rangeStart && ts <= rangeEnd) sum += t.amount
+    }
+    return sum
+  }, [transactions, rangeStart, rangeEnd])
+
   // 成本口径（单独展示）：支出按摊销分摊后的金额
   const costExpense = useMemo(
     () => periodSummary(rangeStart, rangeEnd, transactions).expense,
@@ -217,15 +228,50 @@ export default function Statistics() {
           <div className="font-semibold" style={{ color: 'var(--expense-text)' }}>{fmtMoney(actual.expense, 'CNY')}</div>
         </div>
         <div>
-          <div className="text-xs text-faint">结余</div>
+          <div className="text-xs text-faint">收支结余</div>
           <div className="font-semibold" style={{ color: actual.net >= 0 ? 'var(--accent)' : 'var(--danger-text)' }}>
             {fmtMoney(actual.net, 'CNY', { sign: true })}
           </div>
         </div>
       </section>
-      <p className="text-xs text-faint -mt-2">按实际收付计算；摊销成本另表列示。</p>
+      <p className="text-xs text-faint -mt-2">按实际收付计算；还款与摊销成本另表列示。</p>
 
-      {/* 摊销成本明细：结构化成本口径表，紧跟收入 / 支出 / 结余 */}
+      {/* 现金净结余：还款作为显式减数单独列示，不动收支结余与成本口径 */}
+      <section className="card">
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-medium text-main">现金净结余</h2>
+          <span className="text-xs text-faint shrink-0 tabular-nums">{periodDisplay}</span>
+        </div>
+        <div className="text-xs text-faint mt-0.5">现金口径 · 实际收付</div>
+
+        <div className="flex justify-between text-xs text-faint mt-3 pb-1.5 border-b border-card-2">
+          <span>项目</span>
+          <span>金额</span>
+        </div>
+        <div className="flex justify-between text-sm pt-2">
+          <span className="text-sub">收支结余</span>
+          <span className="tabular-nums">{fmtMoney(actual.net, 'CNY', { sign: true })}</span>
+        </div>
+        <div className="flex justify-between text-sm pt-2">
+          <span className="text-sub">减：长期负债还款</span>
+          <span className="tabular-nums">{loanRepayment > 0 ? '−' : ''}{fmtMoney(loanRepayment, 'CNY')}</span>
+        </div>
+        <div className="flex justify-between text-sm pt-2 font-semibold">
+          <span className="text-main">现金净结余</span>
+          <span
+            className="tabular-nums"
+            style={{ color: actual.net - loanRepayment >= 0 ? 'var(--accent)' : 'var(--danger-text)' }}
+          >
+            {fmtMoney(actual.net - loanRepayment, 'CNY', { sign: true })}
+          </span>
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-card-2 text-xs text-faint">
+          筹资性流出，冲减负债，不计入支出与摊销成本。
+        </div>
+      </section>
+
+      {/* 摊销成本明细：结构化成本口径表，紧跟三格与现金净结余 */}
       <section className="card">
         <div className="flex items-baseline justify-between gap-2">
           <h2 className="font-medium text-main">摊销成本明细</h2>

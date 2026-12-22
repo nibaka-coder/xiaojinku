@@ -34,6 +34,7 @@ export default function Transactions() {
   const navigate = useNavigate()
   const transactions = useStore((s) => s.transactions)
   const categories = useStore((s) => s.categories)
+  const liabilities = useStore((s) => s.liabilities)
   const deleteTransaction = useStore((s) => s.deleteTransaction)
 
   const curYm = ym(new Date())
@@ -66,6 +67,9 @@ export default function Transactions() {
   }, [range, customStart, customEnd, curYm])
 
   const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
+  const liabMap = useMemo(() => new Map(liabilities.map((l) => [l.id, l])), [liabilities])
+  // 长期负债还款显示对应负债名；无负债 ID 的历史信用池还款沿用旧称
+  const repayLabel = (id?: string) => (id && liabMap.get(id) ? `${liabMap.get(id)!.name}还款` : '信用还款')
 
   const list = useMemo(() => {
     let arr = [...transactions]
@@ -98,12 +102,12 @@ export default function Transactions() {
     return Array.from(m.entries())
   }, [list])
 
-  // 统计条：只统计筛选结果内的日常交易（投资转账不计入开销）
+  // 统计条：与统计页主口径一致，投资转账与长期负债还款都不计入支出
   const totals = useMemo(() => {
     let expense = 0
     let income = 0
     for (const t of list) {
-      if (t.is_investment_transfer) continue
+      if (t.is_investment_transfer || t.is_repayment) continue
       if (t.type === 'income') income += t.amount
       else expense += t.amount
     }
@@ -230,8 +234,8 @@ export default function Transactions() {
                   const cat = t.category_id ? catMap.get(t.category_id) : undefined
                   const sign = t.type === 'income' ? '+' : '−'
                   const isXfer = !!t.is_investment_transfer
-                  // 资金来源已废弃；只给历史还款 / 投资转账留个标记，避免旧账被误读
-                  const legacyTag = t.is_repayment ? '信用还款' : isXfer ? '投资转账' : ''
+                  // 资金来源已废弃；只给还款 / 投资转账留个标记，避免旧账被误读
+                  const legacyTag = t.is_repayment ? repayLabel(t.liability_id) : isXfer ? '投资转账' : ''
                   const glyph = t.is_repayment
                     ? 'card'
                     : isXfer
@@ -253,7 +257,7 @@ export default function Transactions() {
                           {t.note ||
                             cat?.name ||
                             (t.is_repayment
-                              ? '信用还款'
+                              ? repayLabel(t.liability_id)
                               : isXfer
                               ? t.type === 'income'
                                 ? '投资回收'
@@ -281,7 +285,7 @@ export default function Transactions() {
                             label:
                               t.note ||
                               cat?.name ||
-                              (t.is_repayment ? '信用还款' : t.payee || '交易'),
+                              (t.is_repayment ? repayLabel(t.liability_id) : t.payee || '交易'),
                           })
                         }}
                         className="p-2 -mr-2 rounded-lg lr-del hover:opacity-100 hover:text-[var(--danger-text)] hover:bg-[var(--card-2)] active:bg-[var(--border)]"

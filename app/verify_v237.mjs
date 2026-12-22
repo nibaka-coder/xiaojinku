@@ -1,5 +1,5 @@
-// v2.36 专项验证：摊销成本明细改结构化账表（承接 v2.35 的命名、不折叠、卡片顺序、环形图断言）
-// A) calc 纯函数口径（含实际收付 vs 摊销两套）  B) 真渲染：导航、路由、表单、统计、浅/暗无溢出
+// v2.37 专项验证：记账页三档还款 + 统计现金净结余对账卡（承接 v2.36 摊销账表、v2.35 环形图等全部断言）
+// A) calc 纯函数口径  B) 真渲染：导航、路由、三档表单、还款写入联动、统计对账、浅/暗无溢出
 import esbuild from 'esbuild'
 import os from 'node:os'
 import path from 'node:path'
@@ -90,12 +90,25 @@ console.log('\n=== A2) 实际收付 / 摊销成本口径分离 ===')
   ok('摊销分类占比 = 1000', near(C.categoryBreakdownRange(start, end, two, cats)[0].amount, 1000))
   ok('月摊额函数 = 1000', near(C.amortizedExpenseInMonth(amort, '2026-06'), 1000))
   ok('净资产/现金不受摊销影响', near(C.netWorth(two, [], 0), 6500), `实际 ${C.netWorth(two, [], 0)}`)
+
+  // 还款为筹资性流出：不进实际支出与成本口径，但扣现金、减负债
+  const repay = {
+    ...amort, id: 'rp1', amount: 3200, is_repayment: true, liability_id: 'L1',
+    category_id: undefined, amortize_start_ym: undefined, amortize_months: undefined,
+  }
+  const three = [...two, repay]
+  const a3 = C.actualPeriodSummary(start, end, three)
+  ok('还款不进实际支出，收支结余仍 6500', near(a3.expense, 12000) && near(a3.net, 6500))
+  ok('还款不进成本口径支出（仍 1000）', near(C.periodSummary(start, end, three).expense, 1000))
+  ok('还款扣现金 = 3300', near(C.cashBalance(three, 0), 3300))
+  ok('还款现金↓负债↓、净资产不变', near(C.netWorth(two, [loan], 0), C.netWorth(three, [loan], 0)))
+  ok('摊销调整全周期仍可归零（不含还款）', near(C.periodSummary(start, end, three).expense - a3.expense, -11000))
 }
 
 // ===== B) 真渲染 =====
 console.log('\n=== B) 真渲染 ===')
 const dist = path.resolve('dist')
-const shots = path.resolve('../.workbuddy/ui-shots-v236')
+const shots = path.resolve('../.workbuddy/ui-shots-v237')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
@@ -155,8 +168,8 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
         const seg = document.querySelector('main .seg-quiet')
         return seg ? [...seg.querySelectorAll('button')].map((b) => b.innerText.trim()) : []
       })
-      ok('模式只剩支出 / 收入', JSON.stringify(modes) === JSON.stringify(['支出', '收入']), JSON.stringify(modes))
-      ok('已无资金来源 / 还款 / 转账', !['资金来源', '还款', '转账'].some((k) => p.main.includes(k)))
+      ok('模式为支出 / 收入 / 还款三档', JSON.stringify(modes) === JSON.stringify(['支出', '收入', '还款']), JSON.stringify(modes))
+      ok('已无资金来源 / 转账', !['资金来源', '转账'].some((k) => p.main.includes(k)))
       ok('摊销已改名「费用摊销」', p.main.includes('费用摊销'))
       ok('已无口语化「按区间摊销」', !p.main.includes('按区间摊销'))
       ok('日期 / 商户 / 备注直接展示', ['日期', '商户 / 对方', '备注'].every((k) => p.main.includes(k)))
@@ -168,6 +181,33 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
       }))
       ok('三个字段输入框真渲染且可见', fields.date && fields.payee && fields.note, JSON.stringify(fields))
       await page.screenshot({ path: path.join(shots, '390-add.png') })
+
+      // 还款档形态：只看不写，随后切回支出档，保持循环内示例数据不变
+      await page.evaluate(() => {
+        const b = [...document.querySelectorAll('main .seg-quiet button')].find((x) => (x.innerText || '').trim() === '还款')
+        if (b) b.click()
+      })
+      await new Promise((r) => setTimeout(r, 350))
+      const rp = await page.evaluate(() => ({
+        main: document.querySelector('main')?.innerText ?? '',
+        active: document.querySelector('main .seg-quiet-item-active')?.innerText.trim() ?? '',
+        amount: [...document.querySelectorAll('main input')].find((i) => i.inputMode === 'decimal')?.value ?? '',
+        payee: [...document.querySelectorAll('main input')].some((i) => (i.placeholder || '').includes('麦当劳')),
+        buttons: [...document.querySelectorAll('main button')].map((b) => b.innerText.trim()),
+      }))
+      ok('「还款」档可切换且为激活态', rp.active === '还款', rp.active)
+      ok('还款档显示「偿还负债」与车贷', rp.main.includes('偿还负债') && rp.main.includes('车贷'))
+      ok('还款档显示当前待还', /待还\s*¥86,800\.00/.test(rp.main))
+      ok('月供 3200 自动带出、可修改', rp.amount === '3200', rp.amount)
+      ok('还款档隐藏分类 / 费用摊销 / 商户', !['费用摊销', '商户 / 对方', '分类'].some((k) => rp.main.includes(k)))
+      ok('还款档仍保留日期 / 备注', rp.main.includes('日期') && rp.main.includes('备注'))
+      ok('主按钮改「记录还款」', rp.buttons.includes('记录还款'))
+      await page.screenshot({ path: path.join(shots, '390-add-repay.png') })
+      await page.evaluate(() => {
+        const b = [...document.querySelectorAll('main .seg-quiet button')].find((x) => (x.innerText || '').trim() === '支出')
+        if (b) b.click()
+      })
+      await new Promise((r) => setTimeout(r, 250))
     }
     if (route === '/transactions' && tag === '390-light') {
       ok('流水页无来源筛选字样', !p.main.includes('全部来源') && !p.main.includes('信用贷款'))
@@ -198,8 +238,10 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
         const pie = cards.find((s) => (s.innerText || '').includes('支出分类占比'))
         return {
           heads,
-          amort: cards[1]?.innerText ?? '',
-          firstIsAmort: /摊销成本明细/.test(cards[1]?.innerText ?? ''),
+          recon: cards[1]?.innerText ?? '',
+          amort: cards[2]?.innerText ?? '',
+          firstIsRecon: /现金净结余/.test(cards[1]?.innerText ?? ''),
+          secondIsAmort: /摊销成本明细/.test(cards[2]?.innerText ?? ''),
           center: [...document.querySelectorAll('main .tabular-nums')].some((e) => (e.getAttribute('title') || '').startsWith('¥')),
           legendRows: pie ? [...pie.querySelectorAll('div.flex.items-center.gap-2')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()) : [],
           pieCanvas: !!pie?.querySelector('canvas'),
@@ -208,7 +250,13 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
       ok('列头「项目 / 金额 / 摊销项目」齐全', ['项目', '金额', '摊销项目'].every((k) => layout.amort.includes(k)), layout.amort.replace(/\s+/g, ' ').slice(0, 100))
       ok('三行字段：本期摊销成本 / 实际支出 / 摊销调整', ['本期摊销成本', '实际支出', '摊销调整'].every((k) => layout.amort.includes(k)))
       ok('空态收敛为「本期无摊销记录」', layout.amort.includes('本期无摊销记录'))
-      ok('摊销成本明细紧跟收入/支出/结余模块', layout.firstIsAmort, layout.heads.join(' | '))
+      ok('三格第三格改叫「收支结余」', p.main.includes('收支结余'))
+      ok('对账卡三行字段齐全', ['收支结余', '减：长期负债还款', '现金净结余'].every((k) => layout.recon.includes(k)), layout.recon.replace(/\s+/g, ' ').slice(0, 120))
+      ok('对账卡副标题「现金口径 · 实际收付」', layout.recon.includes('现金口径 · 实际收付'))
+      ok('无还款时减数显示 ¥0.00', layout.recon.includes('¥0.00'))
+      ok('脚注说明还款不计入支出与成本', layout.recon.includes('筹资性流出') && layout.recon.includes('不计入支出与摊销成本'))
+      ok('现金净结余紧跟收入/支出/收支结余模块', layout.firstIsRecon, layout.heads.join(' | '))
+      ok('摊销成本明细位于对账卡之后', layout.secondIsAmort, layout.heads.join(' | '))
       ok('收支趋势排在最底下', layout.heads[layout.heads.length - 1]?.includes('收支趋势'), layout.heads.join(' | '))
       ok('分类占比画布真渲染', layout.pieCanvas)
       ok('环形图中心显示总支出', layout.center)
@@ -277,6 +325,73 @@ const aside = await page.evaluate(() => document.querySelector('aside')?.innerTe
 ok('桌面侧栏含独立「负债」项', aside.includes('负债'), aside.slice(0, 120))
 ok('桌面侧栏已无「概览」', !aside.includes('概览'), aside.slice(0, 120))
 await page.screenshot({ path: path.join(shots, 'desktop-add.png') })
+
+// ===== C) 真实记一笔还款：写入口径、待还余额、流水标签、现金净结余对账 =====
+console.log('\n=== C) 还款写入与口径联动 ===')
+await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
+await goto('/add')
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('main .seg-quiet button')].find((x) => (x.innerText || '').trim() === '还款')
+  if (b) b.click()
+})
+await new Promise((r) => setTimeout(r, 350))
+const beforeAmt = await page.evaluate(() =>
+  [...document.querySelectorAll('main input')].find((i) => i.inputMode === 'decimal')?.value ?? ''
+)
+ok('记还款前月供已带出', beforeAmt === '3200', beforeAmt)
+await page.evaluate(() => {
+  const b = [...document.querySelectorAll('main button')].find((x) => (x.innerText || '').trim() === '记录还款')
+  if (b) b.click()
+})
+await new Promise((r) => setTimeout(r, 500))
+const written = await page.evaluate(async () => {
+  const db = await new Promise((res, rej) => {
+    const r = indexedDB.open('keyval-store')
+    r.onsuccess = () => res(r.result)
+    r.onerror = () => rej(r.error)
+  })
+  const store = db.transaction('keyval', 'readonly').objectStore('keyval')
+  const cur = await new Promise((res, rej) => {
+    const q = store.get('xiaojinku-store')
+    q.onsuccess = () => res(q.result)
+    q.onerror = () => rej(q.error)
+  })
+  const p = JSON.parse(cur)
+  const t = p.state.transactions.find((x) => x.is_repayment && x.liability_id && x.liability_id !== 'credit_pool')
+  const l = p.state.liabilities.find((x) => x.id === t?.liability_id)
+  return t
+    ? { amount: t.amount, type: t.type, fund_source: t.fund_source, category_id: t.category_id,
+        liability_id: t.liability_id, liabName: l?.name, is_repayment: t.is_repayment }
+    : null
+})
+ok('真实写入一笔长期负债还款', !!written, JSON.stringify(written))
+ok('写入 is_repayment 且指向车贷', written?.is_repayment === true && written.liabName === '车贷')
+ok('还款金额 = 月供 3200', near(written?.amount ?? 0, 3200))
+ok('还款无分类、固定现金、type=expense', written?.category_id === undefined && written.fund_source === 'cash' && written.type === 'expense')
+
+await goto('/liabilities')
+const lb = await probe()
+ok('负债页待还减至 ¥83,600.00', lb.main.includes('待还 ¥83,600.00'), lb.main.slice(0, 140).replace(/\n/g, ' | '))
+await page.screenshot({ path: path.join(shots, '390-liabilities-repaid.png') })
+
+await goto('/transactions')
+const tr = await probe()
+ok('流水页按负债名显示「车贷还款」', tr.main.includes('车贷还款'))
+ok('流水页已无写死的「信用还款」', !tr.main.includes('信用还款'))
+const bar = await page.evaluate(() => document.querySelector('.statbar')?.innerText ?? '')
+const barExpense = bar.match(/支出\s*(¥[\d,]+\.\d{2})/)?.[1] ?? ''
+
+await goto('/statistics')
+const recon = await page.evaluate(() => {
+  const c = [...document.querySelectorAll('main section.card')].find((s) => (s.querySelector('h2')?.innerText || '').includes('现金净结余'))
+  const three = [...document.querySelectorAll('main section.card')][0]
+  return { recon: c?.innerText ?? '', three: three?.innerText ?? '' }
+})
+ok('对账卡显示减：长期负债还款 ¥3,200.00', recon.recon.includes('减：长期负债还款') && recon.recon.includes('3,200.00'))
+const nums = [...recon.recon.matchAll(/([+−-]?)¥([\d,]+\.\d{2})/g)].map((m) => (m[1] === '−' || m[1] === '-' ? -1 : 1) * parseFloat(m[2].replace(/,/g, '')))
+ok('现金净结余 = 收支结余 − 还款', nums.length >= 3 && near(nums[2], nums[0] - 3200), JSON.stringify(nums))
+ok('还款不进三格支出（与流水统计条一致）', barExpense.length > 0 && recon.three.includes(barExpense), `${barExpense} | ${recon.three.replace(/\s+/g, ' ').slice(0, 100)}`)
+await page.screenshot({ path: path.join(shots, '390-statistics-recon.png') })
 
 // 注入一笔摊销交易，验证明细表确实能列出每月摊额、期数与本期计入额
 const injected = await page.evaluate(async () => {
