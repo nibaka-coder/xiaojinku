@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Glyph } from '@/components/Icon'
 import type { EChartsOption } from 'echarts'
 import { useStore } from '@/store/useStore'
@@ -28,6 +28,17 @@ const RANGES: { key: RangeKey; label: string }[] = [
   { key: '1y', label: '近1年' },
   { key: 'custom', label: '自定义' },
 ]
+
+// 图表为 canvas 绘制，颜色需随 <html class="dark"> 切换重新给出
+function useDark() {
+  const [dark, setDark] = useState(() => document.documentElement.classList.contains('dark'))
+  useEffect(() => {
+    const ro = new MutationObserver(() => setDark(document.documentElement.classList.contains('dark')))
+    ro.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
+    return () => ro.disconnect()
+  }, [])
+  return dark
+}
 
 export default function Statistics() {
   const transactions = useStore((s) => s.transactions)
@@ -116,26 +127,40 @@ export default function Statistics() {
     [trendData, crossYear]
   )
 
+  const dark = useDark()
+  // 环形图：中心显示总支出，扇区显示整数百分比，分类明细改用下方 HTML 图例（含金额）
   const pieOption = useMemo<EChartsOption>(() => {
+    const cardBg = dark ? '#27262c' : '#ffffff'
     const data = slices.map((s) => ({
       name: s.category.name,
       value: Math.round(s.amount),
-      itemStyle: { color: s.category.color },
+      itemStyle: { color: s.category.color, borderColor: cardBg, borderWidth: 2 },
     }))
     return {
       tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
-      legend: { type: 'scroll', bottom: 0, textStyle: { color: '#7c7884' } },
       series: [
         {
           type: 'pie',
-          radius: ['42%', '68%'],
-          center: ['50%', '44%'],
-          data: data.length ? data : [{ name: '暂无支出', value: 1, itemStyle: { color: '#e7e4ee' } }],
-          label: { formatter: '{b}\n{d}%', color: '#2e2c33' },
+          radius: ['56%', '78%'],
+          center: ['50%', '50%'],
+          minAngle: 2,
+          label: {
+            show: true,
+            position: 'inside',
+            formatter: (p: any) => (Number(p.percent) >= 4 ? `${Math.round(p.percent)}%` : ''),
+            color: '#ffffff',
+            fontSize: 11,
+            fontWeight: 600,
+            textBorderColor: 'rgba(0,0,0,0.32)',
+            textBorderWidth: 2,
+          },
+          labelLine: { show: false },
+          labelLayout: { hideOverlap: true },
+          data,
         },
       ],
     }
-  }, [slices])
+  }, [slices, dark])
 
   return (
     <div className="space-y-4">
@@ -191,22 +216,90 @@ export default function Statistics() {
           </div>
         </div>
       </section>
-      <p className="text-xs text-faint -mt-2">按实际收付计算；分期摊销后的每月成本在下方单独展示。</p>
+      <p className="text-xs text-faint -mt-2">按实际收付计算；费用摊销成本在下方独立列示。</p>
 
+      {/* 费用摊销：成本口径独立列示，紧跟收入 / 支出 / 结余 */}
       <section className="card">
-        <h2 className="font-medium text-main mb-2">
-          {months.length > 1 ? `${periodLabel}收支趋势` : '收支趋势'}
-        </h2>
-        {months.length > 1 ? (
-          <EChart option={trendOption} />
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <h2 className="font-medium text-main">费用摊销 · 成本口径</h2>
+          <span className="text-xs text-faint shrink-0">独立列示</span>
+        </div>
+        <div className="flex justify-between text-sm">
+          <span className="text-faint">{periodLabel}成本（含分摊）</span>
+          <span className="font-semibold">{fmtMoney(costExpense, 'CNY')}</span>
+        </div>
+        <div className="flex justify-between text-sm mt-1">
+          <span className="text-faint">实际支出 / 摊销调整</span>
+          <span className="text-sub">
+            {fmtMoney(actual.expense, 'CNY')}
+            <span className="text-faint mx-1">·</span>
+            {fmtMoney(costExpense - actual.expense, 'CNY', { sign: true })}
+          </span>
+        </div>
+        {amortItems.length > 0 ? (
+          <div className="mt-2 pt-2 border-t border-card-2 space-y-1.5">
+            {amortItems.map(({ t, perMonth, inRange }) => (
+              <div key={t.id} className="py-1">
+                <div className="flex items-center justify-between gap-3 text-sm">
+                  <div className="text-main truncate min-w-0">
+                    {t.note || t.payee || categories.find((c) => c.id === t.category_id)?.name || '交易'}
+                  </div>
+                  <span className="text-sub shrink-0">本期计入 {fmtMoney(inRange, 'CNY')}</span>
+                </div>
+                <div className="text-xs text-faint mt-0.5">
+                  每月 {fmtMoney(perMonth, 'CNY')} · {t.amortize_months} 期 · 自 {t.amortize_start_ym}
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
-          <div className="text-center text-faint py-10">选择更长时间区间（近3月及以上）查看收支趋势</div>
+          <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
+            暂无费用摊销记录；在记账页启用「费用摊销」后，此处列示各期分摊成本。
+          </p>
         )}
+        <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
+          此处仅列示摊销后的每月成本；上方收入 / 支出 / 结余及下方分类占比、排行、趋势与流水均按实际收付计算，现金与净资产不受影响。
+        </p>
       </section>
 
+      {/* 分类占比：环形图 + 中心总支出 + 分类明细图例 */}
       <section className="card">
         <h2 className="font-medium text-main mb-2">{periodLabel}支出分类占比</h2>
-        <EChart option={pieOption} />
+        {slices.length === 0 ? (
+          <div className="text-center text-faint py-10">该区间暂无支出记录</div>
+        ) : (
+          <>
+            <div className="relative">
+              <EChart option={pieOption} height={240} />
+              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                <div
+                  className="w-[124px] h-[124px] rounded-full flex flex-col items-center justify-center"
+                  style={{ background: 'var(--card-2)' }}
+                >
+                  <div
+                    className="text-sm font-semibold text-main tabular-nums"
+                    title={fmtMoney(actual.expense, 'CNY')}
+                  >
+                    {fmtMoney(actual.expense, 'CNY', { compact: true })}
+                  </div>
+                  <div className="text-xs text-faint mt-0.5">支出</div>
+                </div>
+              </div>
+            </div>
+            <div className="mt-3 space-y-0.5">
+              {slices.map((s) => (
+                <div key={s.category.id} className="flex items-center gap-2 py-1 text-sm">
+                  <span
+                    className="w-2.5 h-2.5 rounded-[3px] shrink-0"
+                    style={{ background: s.category.color }}
+                  />
+                  <span className="flex-1 min-w-0 truncate text-sub">{s.category.name}</span>
+                  <span className="tabular-nums text-main shrink-0">{fmtMoney(s.amount, 'CNY')}</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </section>
 
       {/* 支出排行：单笔流水 TOP10（不按分类、不摊销） */}
@@ -247,53 +340,21 @@ export default function Statistics() {
         )}
         {topList.some((t) => isAmortized(t)) && (
           <p className="text-xs text-faint mt-2">
-            标注「摊销」的支出此处显示实际支付金额，其按月分摊后的成本见下方。
+            标注「摊销」的支出此处显示实际支付金额，其按月分摊后的成本见上方。
           </p>
         )}
       </section>
 
-      {/* 分期摊销：成本口径单独展示，不参与上方结余 */}
+      {/* 收支趋势置于最下 */}
       <section className="card">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <h2 className="font-medium text-main">分期摊销 · 成本口径</h2>
-          <span className="text-xs text-faint shrink-0">独立展示</span>
-        </div>
-        <div className="flex justify-between text-sm">
-          <span className="text-faint">{periodLabel}成本（含分摊）</span>
-          <span className="font-semibold">{fmtMoney(costExpense, 'CNY')}</span>
-        </div>
-        <div className="flex justify-between text-sm mt-1">
-          <span className="text-faint">实际支出 / 摊销调整</span>
-          <span className="text-sub">
-            {fmtMoney(actual.expense, 'CNY')}
-            <span className="text-faint mx-1">·</span>
-            {fmtMoney(costExpense - actual.expense, 'CNY', { sign: true })}
-          </span>
-        </div>
-        {amortItems.length > 0 ? (
-          <div className="mt-2 pt-2 border-t border-card-2 space-y-1.5">
-            {amortItems.map(({ t, perMonth, inRange }) => (
-              <div key={t.id} className="flex items-center justify-between gap-3 text-sm">
-                <div className="min-w-0">
-                  <div className="text-main truncate">
-                    {t.note || t.payee || categories.find((c) => c.id === t.category_id)?.name || '交易'}
-                  </div>
-                  <div className="text-xs text-faint">
-                    月摊 {fmtMoney(perMonth, 'CNY')} · 共 {t.amortize_months} 期（{t.amortize_start_ym} 起）
-                  </div>
-                </div>
-                <span className="text-sub shrink-0">计入 {fmtMoney(inRange, 'CNY')}</span>
-              </div>
-            ))}
-          </div>
+        <h2 className="font-medium text-main mb-2">
+          {months.length > 1 ? `${periodLabel}收支趋势` : '收支趋势'}
+        </h2>
+        {months.length > 1 ? (
+          <EChart option={trendOption} />
         ) : (
-          <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
-            暂无分期摊销记录；在记账页开启「按区间摊销」后，这里会列出摊销后的每月成本。
-          </p>
+          <div className="text-center text-faint py-10">选择更长时间区间（近3月及以上）查看收支趋势</div>
         )}
-        <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
-          此处只用于查看摊销后的真实每月成本；上方收入 / 支出 / 结余、趋势、分类占比与流水均按实际收付计算，现金与净资产不受影响。
-        </p>
       </section>
     </div>
   )

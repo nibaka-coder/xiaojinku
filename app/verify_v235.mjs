@@ -1,4 +1,4 @@
-// v2.34 专项验证：记账页只留支出/收入，统计主口径改实际收付，摊销成本单独展示
+// v2.35 专项验证：费用摊销命名正式化、记账页字段不折叠、统计卡片重排与环形分类图
 // A) calc 纯函数口径（含实际收付 vs 摊销两套）  B) 真渲染：导航、路由、表单、统计、浅/暗无溢出
 import esbuild from 'esbuild'
 import os from 'node:os'
@@ -95,7 +95,7 @@ console.log('\n=== A2) 实际收付 / 摊销成本口径分离 ===')
 // ===== B) 真渲染 =====
 console.log('\n=== B) 真渲染 ===')
 const dist = path.resolve('dist')
-const shots = path.resolve('../.workbuddy/ui-shots-v234')
+const shots = path.resolve('../.workbuddy/ui-shots-v235')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
@@ -157,7 +157,16 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
       })
       ok('模式只剩支出 / 收入', JSON.stringify(modes) === JSON.stringify(['支出', '收入']), JSON.stringify(modes))
       ok('已无资金来源 / 还款 / 转账', !['资金来源', '还款', '转账'].some((k) => p.main.includes(k)))
-      ok('按区间摊销仍保留', p.main.includes('按区间摊销'))
+      ok('摊销已改名「费用摊销」', p.main.includes('费用摊销'))
+      ok('已无口语化「按区间摊销」', !p.main.includes('按区间摊销'))
+      ok('日期 / 商户 / 备注直接展示', ['日期', '商户 / 对方', '备注'].every((k) => p.main.includes(k)))
+      ok('已无「更多 / 展开」折叠', !p.main.includes('更多（') && !p.main.includes('展开 ▼'))
+      const fields = await page.evaluate(() => ({
+        date: !!document.querySelector('main input[type="date"]'),
+        payee: [...document.querySelectorAll('main input')].some((i) => (i.placeholder || '').includes('麦当劳')),
+        note: [...document.querySelectorAll('main input')].some((i) => i.placeholder === '可选'),
+      }))
+      ok('三个字段输入框真渲染且可见', fields.date && fields.payee && fields.note, JSON.stringify(fields))
       await page.screenshot({ path: path.join(shots, '390-add.png') })
     }
     if (route === '/transactions' && tag === '390-light') {
@@ -175,9 +184,41 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
       ok('统计页显示「结余」', p.main.includes('结余'))
       ok('统计页不再叫「净额」', !p.main.includes('净额'))
       ok('主口径标注实际收付', p.main.includes('按实际收付计算'))
-      ok('摊销成本单独成卡', p.main.includes('分期摊销 · 成本口径'))
+      ok('摊销卡片正式命名为「费用摊销 · 成本口径」', p.main.includes('费用摊销 · 成本口径'))
+      ok('已无「分期摊销」口语字样', !p.main.includes('分期摊销'))
       ok('两套口径互不影响有说明', p.main.includes('现金与净资产不受影响'))
+      const layout = await page.evaluate(() => {
+        const heads = [...document.querySelectorAll('main h2')].map((h) => (h.innerText || '').trim())
+        const cards = [...document.querySelectorAll('main section.card')]
+        const pie = cards.find((s) => (s.innerText || '').includes('支出分类占比'))
+        return {
+          heads,
+          firstIsAmort: /费用摊销/.test(cards[1]?.innerText ?? ''),
+          center: [...document.querySelectorAll('main .tabular-nums')].some((e) => (e.getAttribute('title') || '').startsWith('¥')),
+          legendRows: pie ? [...pie.querySelectorAll('div.flex.items-center.gap-2')].map((r) => r.innerText.replace(/\s+/g, ' ').trim()) : [],
+          pieCanvas: !!pie?.querySelector('canvas'),
+        }
+      })
+      ok('费用摊销紧跟收入/支出/结余模块', layout.firstIsAmort, layout.heads.join(' | '))
+      ok('收支趋势排在最底下', layout.heads[layout.heads.length - 1]?.includes('收支趋势'), layout.heads.join(' | '))
+      ok('分类占比画布真渲染', layout.pieCanvas)
+      ok('环形图中心显示总支出', layout.center)
+      ok('分类明细图例含金额', layout.legendRows.length > 0 && layout.legendRows.every((r) => /¥/.test(r)), JSON.stringify(layout.legendRows.slice(0, 3)))
       await page.screenshot({ path: path.join(shots, '390-statistics.png') })
+      await page.evaluate(() => {
+        const h = [...document.querySelectorAll('h2')].find((x) => (x.innerText || '').includes('支出分类占比'))
+        if (h) h.scrollIntoView({ block: 'start' })
+      })
+      await new Promise((r) => setTimeout(r, 350))
+      await page.screenshot({ path: path.join(shots, '390-pie.png') })
+    }
+    if (route === '/statistics' && tag === '390-dark') {
+      await page.evaluate(() => {
+        const h = [...document.querySelectorAll('h2')].find((x) => (x.innerText || '').includes('支出分类占比'))
+        if (h) h.scrollIntoView({ block: 'start' })
+      })
+      await new Promise((r) => setTimeout(r, 350))
+      await page.screenshot({ path: path.join(shots, '390-dark-pie.png') })
     }
     if (route === '/liabilities' && tag === '390-light') {
       ok('负债页独立可达', p.main.includes('长期负债') && p.header.includes('负债'), p.header)
@@ -257,13 +298,13 @@ ok('注入一笔 12000 / 12 期的摊销支出', injected === true)
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
 await goto('/statistics')
 const st = await probe()
-ok('摊销卡片列出月摊 ¥1,000.00', st.main.includes('月摊') && st.main.includes('1,000.00'), st.main.slice(-260).replace(/\n/g, ' | '))
-ok('摊销卡片列出期数与起摊月', st.main.includes('共 12 期'))
-ok('摊销卡片列出本期计入额', st.main.includes('计入'))
+ok('摊销卡片列出每月 ¥1,000.00', st.main.includes('每月') && st.main.includes('1,000.00'), st.main.slice(-260).replace(/\n/g, ' | '))
+ok('摊销卡片列出期数与起始月', st.main.includes('12 期') && st.main.includes('自 '))
+ok('摊销卡片列出本期计入额', st.main.includes('本期计入'))
 ok('主卡仍显示结余（实际收付）', st.main.includes('结余'))
 await page.screenshot({ path: path.join(shots, '390-statistics-amort.png') })
 await page.evaluate(() => {
-  const h = [...document.querySelectorAll('h2')].find((x) => (x.innerText || '').includes('分期摊销'))
+  const h = [...document.querySelectorAll('h2')].find((x) => (x.innerText || '').includes('费用摊销'))
   if (h) h.scrollIntoView({ block: 'start' })
 })
 await new Promise((r) => setTimeout(r, 350))

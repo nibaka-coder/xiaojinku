@@ -34,7 +34,6 @@ export default function AddTransaction() {
   const [amortizeOn, setAmortizeOn] = useState(false)
   const [amortizeStartYm, setAmortizeStartYm] = useState(() => todayDateISO().slice(0, 7))
   const [amortizeMonths, setAmortizeMonths] = useState('12')
-  const [showMore, setShowMore] = useState(false)
   const [showDelConfirm, setShowDelConfirm] = useState(false)
 
   // 历史上已有还款 / 投资转账交易：编辑时保留其标记，避免一保存就把旧账的口径改掉
@@ -187,7 +186,7 @@ export default function AddTransaction() {
         )}
       </div>
 
-      {/* 摊销：车险 / 年度会员等按区间分摊成本（仅支出；收入不显示） */}
+      {/* 费用摊销：一次性支出按期间分摊为每月成本（仅支出；收入不显示） */}
       {type === 'expense' && (
         <div className="space-y-2">
           <button
@@ -195,7 +194,7 @@ export default function AddTransaction() {
             onClick={() => setAmortizeOn((v) => !v)}
             className="flex w-full items-center justify-between"
           >
-            <span className="label">按区间摊销（车险 / 会员等）</span>
+            <span className="label">费用摊销</span>
             <span
               className="text-xs px-2 py-1 rounded-full"
               style={{
@@ -203,14 +202,14 @@ export default function AddTransaction() {
                 color: amortizeOn ? 'var(--accent-strong)' : 'var(--text-faint)',
               }}
             >
-              {amortizeOn ? '已开启' : '关闭'}
+              {amortizeOn ? '已启用' : '未启用'}
             </span>
           </button>
           {amortizeOn && (
             <>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="label">起摊月</label>
+                  <label className="label">起始月份</label>
                   <input
                     type="month"
                     className="input"
@@ -226,7 +225,7 @@ export default function AddTransaction() {
                     className="input"
                     value={amortizeMonths}
                     onChange={(e) => setAmortizeMonths(e.target.value.replace(/[^0-9]/g, ''))}
-                    placeholder="如 12"
+                    placeholder="12"
                   />
                 </div>
               </div>
@@ -238,51 +237,39 @@ export default function AddTransaction() {
                 <strong>{fmtMoney(perMonth, 'CNY')}</strong>
                 {amount > 0 && `（总额 ${fmtMoney(amount, 'CNY')}）`}。
                 <br />
-                结余、流水与现金余额仍按今日实际支出 <strong>{fmtMoney(amount, 'CNY')}</strong> 计算，摊销只在统计页单独展示成本口径。
+                结余、流水与现金余额仍按实际支付 <strong>{fmtMoney(amount, 'CNY')}</strong> 计算，费用摊销仅在统计页按成本口径单独列示。
               </div>
             </>
           )}
         </div>
       )}
 
-      {/* 更多（日期 / 商户 / 备注），默认收起 */}
-      <div>
-        <button
-          type="button"
-          onClick={() => setShowMore((v) => !v)}
-          className="label flex w-full items-center justify-between"
-        >
-          <span>更多（日期{type === 'income' ? '' : ' / 商户'} / 备注）</span>
-          <span className="text-faint">{showMore ? '收起 ▲' : '展开 ▼'}</span>
-        </button>
-        {showMore && (
-          <div className="space-y-3 mt-2">
-            <div>
-              <label className="label">日期</label>
-              <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
-            </div>
-            {type !== 'income' && (
-              <div>
-                <label className="label">商户 / 对方</label>
-                <input
-                  className="input"
-                  placeholder="如：麦当劳、房东"
-                  value={payee}
-                  onChange={(e) => setPayee(e.target.value)}
-                />
-              </div>
-            )}
-            <div>
-              <label className="label">备注</label>
-              <input
-                className="input"
-                placeholder="可选"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-              />
-            </div>
+      {/* 交易信息：日期 / 商户 / 备注直接展示，不再折叠 */}
+      <div className="space-y-3">
+        <div>
+          <label className="label">日期</label>
+          <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        </div>
+        {type !== 'income' && (
+          <div>
+            <label className="label">商户 / 对方</label>
+            <input
+              className="input"
+              placeholder="如：麦当劳、房东"
+              value={payee}
+              onChange={(e) => setPayee(e.target.value)}
+            />
           </div>
         )}
+        <div>
+          <label className="label">备注</label>
+          <input
+            className="input"
+            placeholder="可选"
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        </div>
       </div>
 
       <button onClick={submit} disabled={!canSave} className="btn-primary w-full h-12 text-base">
