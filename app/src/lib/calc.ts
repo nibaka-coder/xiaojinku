@@ -61,25 +61,15 @@ export function liabilitiesTotal(liabilities: Liability[], txns: Transaction[], 
     .reduce((s, l) => s + liabilityCurrentBalance(l, txns, endTs), 0)
 }
 
-// 净资产 = 银行卡现金 + 投资市值 − 信用贷款负债 − 长期负债(车贷等)
-// 注：券商账户里的可取现金（含已到账未转出的分红）不单独计入——
-// 分红若未转出、也未再买入，在「到账 → 转出/再投资」这段时间内净资产会暂少这一笔，
-// 一旦转出到银行卡或再买入即自动回补。这是刻意简化：不分拆券商账户，概览更清爽。
+// 净资产（记账工具口径）= 现金余额 − 信用贷款负债 − 长期负债(车贷等)
+// 投资模块已划为独立工具：证券市值 / 分红不再计入这里的净资产，
+// 记账工具的计算也不再依赖 securities / investTxns / 汇率，为日后拆分留干净边界。
 export function netWorth(
   txns: Transaction[],
   liabilities: Liability[],
-  cashOpening: number,
-  securities: Security[] = [],
-  investTxns: InvestTxn[] = [],
-  fxRate: number = 7.1,
-  hkdRate: number = 0.915
+  cashOpening: number
 ): number {
-  return (
-    cashBalance(txns, cashOpening) +
-    investSummary(securities, investTxns, fxRate, hkdRate).marketCNY -
-    creditLiability(txns) -
-    liabilitiesTotal(liabilities, txns)
-  )
+  return cashBalance(txns, cashOpening) - creditLiability(txns) - liabilitiesTotal(liabilities, txns)
 }
 
 // ===== 投资管理 =====
@@ -551,14 +541,12 @@ export function trend(months: string[], txns: Transaction[]): TrendPoint[] {
 }
 
 // ===== 净资产走势 =====
-// 每个自然月月末的净资产 = 现金 + 投资市值 − 负债
-// 现金/负债由交易台账精确推导到月末；投资部分按当时持股数 × 当前价估算
-// （历史逐月行情不留存，故为近似值，UI 上会标注说明）
+// 每个自然月月末的净资产 = 现金 − 负债（记账工具口径，投资不参与）
+// 现金/负债由交易台账精确推导到月末，无需行情估算
 export interface NetWorthPoint {
   ym: string
   net: number
   cash: number
-  invest: number
   debt: number
 }
 
@@ -566,29 +554,16 @@ export function netWorthTrend(
   months: string[],
   txns: Transaction[],
   liabilities: Liability[],
-  cashOpening: number,
-  securities: Security[],
-  investTxns: InvestTxn[],
-  fxRate: number,
-  hkdRate: number = 0.915
+  cashOpening: number
 ): NetWorthPoint[] {
   return months.map((m) => {
     const { end } = monthRange(m)
     const cash = cashBalance(txns, cashOpening, end)
     const debt = creditLiability(txns, end) + liabilitiesTotal(liabilities, txns, end)
-    let invest = 0
-    for (const s of securities) {
-      const held = investTxns.filter(
-        (t) => t.security_id === s.id && new Date(t.datetime).getTime() <= end
-      )
-      if (!held.length) continue
-      invest += deriveHolding(s, held, fxRate, hkdRate).marketValueCNY
-    }
     return {
       ym: m,
-      net: cash - debt + invest,
+      net: cash - debt,
       cash,
-      invest,
       debt,
     }
   })

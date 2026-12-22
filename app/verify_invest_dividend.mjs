@@ -104,40 +104,40 @@ console.log('\n=== A3) 送股后卖光：已实现盈亏不能虚增（送来的
   ok('已实现盈亏 = 200000', near(lots.totalRealizedCNY, 200000), `实际 ${lots.totalRealizedCNY}`)
 }
 
-console.log('\n=== A4) 券商里的钱不计入净资产（v2.25 口径）+ 回收即回补 ===')
+console.log('\n=== A4) 投资已独立：净资产只看现金与负债（v2.32 口径）===')
 {
-  // 口径：净资产 = 银行卡现金 + 投资市值 − 负债。
-  // 券商账户里的可取现金（转出未买、分红到账未转出）不单独计一项 ——
-  // 一旦买入（回到市值）或回收到银行卡即自动回补，不会永久漏算。
+  // 口径：记账工具净资产 = 现金 − 信用负债 − 长期负债；投资市值/分红在独立模块里单独算。
+  // 因此买入、分红、除权都不再改动净资产；只有「回收到银行卡」这笔现金才影响它。
   const sec = { ...SEC }
 
-  const nw0 = C.netWorth([], [], 10000, [sec], [], FX, HKD)
+  const nw0 = C.netWorth([], [], 10000)
   ok('① 初始净资产 10000', near(nw0, 10000), `实际 ${nw0}`)
 
-  // 转出 10000（银行卡 → 券商）：钱离开银行卡但未买入 → 暂不计入
+  // 转出 10000（银行卡 → 券商）：现金离开银行卡，净资产变 0
   const t1 = [mkTxn({ type: 'expense', amount: 10000, fund_source: 'cash', is_investment_transfer: true })]
-  const nw1 = C.netWorth(t1, [], 10000, [sec], [], FX, HKD)
-  ok('② 转出未买入 → 暂不计入（=0）', near(nw1, 0), `实际 ${nw1}`)
+  const nw1 = C.netWorth(t1, [], 10000)
+  ok('② 转出后净资产 = 0', near(nw1, 0), `实际 ${nw1}`)
 
-  // 买入 100 股 @80：钱变成股票 → 回到净资产
+  // 买入 100 股 @80：投资模块市值 8000，记账净资产仍是 0
   const i1 = [mkInv({ type: 'buy', shares: 100, price: 80, fee: 0 })]
   const sec80 = { ...sec, lastPrice: 80 }
-  const nw2 = C.netWorth(t1, [], 10000, [sec80], i1, FX, HKD)
-  ok('③ 买入后 = 市值 8000', near(nw2, 8000), `实际 ${nw2}`)
+  ok('③ 买入后投资市值 8000', near(C.investSummary([sec80], i1, FX, HKD).marketCNY, 8000))
+  ok('③ 买入不影响净资产', near(C.netWorth(t1, [], 10000), 0))
 
   // 分红：每股 5 元，100 股，代扣税 10%（税 50，到手 450）；除权后股价 75
   const i2 = [...i1, mkInv({ type: 'dividend', shares: 100, price: 5, fee: 50 })]
   const secEx = { ...sec, lastPrice: 75 }
-  const nw3 = C.netWorth(t1, [], 10000, [secEx], i2, FX, HKD)
-  ok('④ 分红到账未转出 → 只有市值 7500', near(nw3, 7500), `实际 ${nw3}`)
+  const nw3 = C.netWorth(t1, [], 10000)
+  ok('④ 分红到账投资市值 7500', near(C.investSummary([secEx], i2, FX, HKD).marketCNY, 7500))
+  ok('④ 分红不影响净资产', near(nw3, 0), `实际 ${nw3}`)
 
-  // 回收 2450（券商 → 银行卡）：券商现金回到银行卡 → 净资产回补到真实值 9950
+  // 回收 2450（券商 → 银行卡）：只有现金回来才影响净资产
   const t2 = [...t1, mkTxn({ type: 'income', amount: 2450, is_investment_transfer: true })]
-  const nw4 = C.netWorth(t2, [], 10000, [secEx], i2, FX, HKD)
-  // 真实净资产 = 0(银行卡转出后) + 2450(回收) + 7500(市值) = 9950，比初始少 50 = 分红税（真实损失）
-  ok('⑤ 回收后回补到 9950（少 50 是税）', near(nw4, 9950), `实际 ${nw4}`)
+  const nw4 = C.netWorth(t2, [], 10000)
+  ok('⑤ 回收后净资产 = 2450（现金口径）', near(nw4, 2450), `实际 ${nw4}`)
   ok('⑤ 银行卡 +2450', near(C.cashBalance(t2, 10000), 2450), `实际 ${C.cashBalance(t2, 10000)}`)
-  ok('⑤ 回补额 = 券商现金 2450', near(nw4 - nw3, 2450), `回补 ${nw4 - nw3}`)
+  ok('⑤ 回补额 = 回收现金 2450', near(nw4 - nw3, 2450), `回补 ${nw4 - nw3}`)
+  ok('⑤ 净资产始终不含投资市值', near(nw4, C.cashBalance(t2, 10000)))
 }
 
 console.log('\n=== A5) 双成本口径：成本不同，净资产必须相同 ===')
@@ -155,9 +155,10 @@ console.log('\n=== A5) 双成本口径：成本不同，净资产必须相同 ==
   ok('口径B 浮动盈亏 = −50', near(b.profitCNY, -50), `实际 ${b.profitCNY}`)
   ok('两者市值相同', near(a.marketValueCNY, b.marketValueCNY))
   const t = [mkTxn({ type: 'expense', amount: 10000, fund_source: 'cash', is_investment_transfer: true })]
-  const nwA = C.netWorth(t, [], 10000, [sec], txns, FX, HKD)
-  // 新口径：银行卡 0 + 市值 7500（券商现金不计）
-  ok('净资产与口径无关 = 7500', near(nwA, 7500), `实际 ${nwA}`)
+  const nwA = C.netWorth(t, [], 10000)
+  // 投资独立：两种成本口径只影响投资模块的盈亏展示，记账净资产恒为 0
+  ok('净资产与投资成本口径无关 = 0', near(nwA, 0), `实际 ${nwA}`)
+  ok('投资模块市值仍为 7500', near(C.investSummary([sec], txns, FX, HKD).marketCNY, 7500))
 }
 
 console.log('\n=== A6) 摊薄成本为负时盈亏率不出现天文数字 ===')
@@ -212,21 +213,21 @@ console.log('\n=== A8) A股差别化红利税分档 ===')
   ok('ETF → 免税', near(defaultTaxRate({ ...SEC, market: 'etf' }, base, base), 0))
 }
 
-console.log('\n=== A9) 转账记录不完整也不再影响净资产（取消券商现金项后的收益）===')
+console.log('\n=== A9) 投资记录与转账记录都不影响记账净资产 ===')
 {
   // 场景：记账前券商里已有 5.7 万本金，转账只记了 6.3 万，却买了 12 万。
-  // 旧口径会推导出 −5.7 万的「券商现金」并拉低净资产；新口径不看券商现金，
-  // 只要股票还在（市值 12 万），净资产就是对的。
+  // 投资已独立：市值 12 万只在投资模块里看，记账净资产只认银行卡现金。
   const t = [mkTxn({ type: 'expense', amount: 63000, is_investment_transfer: true })]
   const inv = [mkInv({ type: 'buy', shares: 1000, price: 120, fee: 0 })]
   const sec = { ...SEC, id: 's1', currency: 'CNY', lastPrice: 120 }
 
-  const nw = C.netWorth(t, [], 200000, [sec], inv, FX, HKD)
-  // 银行卡 200000 − 63000 = 137000 + 市值 120000 = 257000
-  ok('转账记少了也不影响净资产', near(nw, 257000), `实际 ${nw}`)
+  const nw = C.netWorth(t, [], 200000)
+  // 银行卡 200000 − 63000 = 137000（市值 120000 不进净资产）
+  ok('转账记少了只影响现金，净资产 = 137000', near(nw, 137000), `实际 ${nw}`)
+  ok('投资模块市值 120000 独立统计', near(C.investSummary([sec], inv, FX, HKD).marketCNY, 120000))
 
   const months = ['2026-01', '2026-02']
-  const tr = C.netWorthTrend(months, t, [], 200000, [sec], inv, FX, HKD)
+  const tr = C.netWorthTrend(months, t, [], 200000)
   ok('走势同样不受影响', tr.every((p) => p.net === nw), JSON.stringify(tr.map((p) => p.net)))
   ok('走势 cash 项即银行卡现金', near(tr[0].cash, 137000), `实际 ${tr[0].cash}`)
 }
@@ -298,10 +299,10 @@ const len = await page.evaluate(() => document.getElementById('root')?.innerHTML
 ok('首页渲染非空', len > 0, `root 长度 ${len}`)
 ok('无 pageerror', errors.length === 0, errors.join(' | '))
 
-// 投资管理分组默认折叠，先展开再检查子项
+// 投资分组默认折叠，先展开再检查子项
 const expandedOk = await page.evaluate(() => {
-  const btn = [...document.querySelectorAll('button')].find((b) =>
-    (b.textContent || '').includes('投资管理')
+  const btn = [...document.querySelectorAll('aside button')].find((b) =>
+    (b.textContent || '').trim() === '投资'
   )
   if (!btn) return false
   btn.click()
@@ -309,15 +310,17 @@ const expandedOk = await page.evaluate(() => {
 })
 await new Promise((r) => setTimeout(r, 600))
 const navText = await page.evaluate(() => document.querySelector('aside')?.innerText ?? document.body.innerText)
-ok('侧边栏可展开投资管理', expandedOk)
+ok('侧边栏可展开投资', expandedOk)
 ok('侧边栏有「分红助手」', navText.includes('分红助手'), navText.replace(/\n/g, ' | ').slice(0, 120))
+ok('侧边栏有独立「负债」入口', navText.includes('负债'), navText.replace(/\n/g, ' | ').slice(0, 120))
 
 const ovText = await page.evaluate(() => document.querySelector('main')?.innerText ?? '')
 ok('概览页已无「券商现金」格子', !ovText.includes('券商现金'))
 ok(
-  '概览四子项齐全（现金/投资市值/信用负债/长期负债）',
-  ['现金', '投资市值', '信用负债', '长期负债'].every((k) => ovText.includes(k))
+  '净资产主卡三子项齐全（现金/信用负债/长期负债）',
+  ['现金', '信用负债', '长期负债'].every((k) => ovText.includes(k))
 )
+ok('投资卡片标注独立口径', ovText.includes('独立模块，不计入上方净资产'))
 
 await page.goto(base + '?t=' + Date.now() + '#/invest/dividends', { waitUntil: 'networkidle2' })
 await new Promise((r) => setTimeout(r, 2500))
@@ -333,12 +336,13 @@ const setText = await page.evaluate(() => document.querySelector('main')?.innerT
 ok('设置首页是分组菜单', setText.includes('数据与资产') && setText.includes('偏好') && setText.includes('同步'))
 ok('设置首页无「券商期初现金」', !setText.includes('券商期初现金'))
 ok(
-  '设置首页含九个入口',
-  ['资产负债', '长期负债', '分类管理', '数据备份与导入', '外观', '应用锁', '汇率', '投资设置', '云同步'].every(
+  '设置首页含八个入口',
+  ['资产负债', '分类管理', '数据备份与导入', '外观', '应用锁', '汇率', '投资设置', '云同步'].every(
     (k) => setText.includes(k)
   ),
   setText.replace(/\n/g, ' | ').slice(0, 160)
 )
+ok('长期负债已不在设置首页（独立成模块）', !setText.includes('长期负债'))
 
 await page.goto(base + '?t=' + Date.now() + '#/settings/invest', { waitUntil: 'networkidle2' })
 await new Promise((r) => setTimeout(r, 1000))
@@ -397,7 +401,9 @@ const tradeText2 = await page.evaluate(() => document.querySelector('main')?.inn
 ok('分红入账后在记录页可见', tradeText2.includes('分红到手'), tradeText2.slice(0, 120).replace(/\n/g, ' | '))
 ok('分红金额按到手净额显示（100×5−50=450）', tradeText2.includes('450.00'))
 ok('分红行标注代扣税', tradeText2.includes('税 −50.00') || tradeText2.includes('税 −¥50.00'))
-ok('分红行有删除入口（误入账可撤销）', (tradeText2.match(/🗑/g) || []).length >= 3)
+ok('分红行有删除入口（误入账可撤销）', await page.evaluate(() =>
+  [...document.querySelectorAll('svg')].filter((s) => s.innerHTML.includes('M4 7h16')).length >= 3
+))
 
 await page.goto(base + '?t=' + Date.now() + '#/invest/holdings', { waitUntil: 'networkidle2' })
 await new Promise((r) => setTimeout(r, 1500))

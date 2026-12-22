@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Glyph } from '@/components/Icon'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store/useStore'
-import { cashBalance, investSummary, liabilitiesTotal, netWorth } from '@/lib/calc'
+import { cashBalance, creditLiability, liabilitiesTotal, netWorth } from '@/lib/calc'
 import { fmtMoney } from '@/lib/money'
 import type { ThemeMode } from '@/types'
 
@@ -46,36 +46,18 @@ export default function Settings() {
   const settings = useStore((s) => s.settings)
   const transactions = useStore((s) => s.transactions)
   const liabilities = useStore((s) => s.liabilities)
-  const securities = useStore((s) => s.securities)
-  const investTxns = useStore((s) => s.investTxns)
-  const fxRate = settings.fxRate.rate
-  const hkdRate = settings.hkdRate.rate
 
   const nw = useMemo(
-    () =>
-      netWorth(
-        transactions,
-        liabilities,
-        settings.cashOpening,
-        securities,
-        investTxns,
-        fxRate,
-        hkdRate
-      ),
-    [transactions, liabilities, settings.cashOpening, securities, investTxns, fxRate, hkdRate]
+    () => netWorth(transactions, liabilities, settings.cashOpening),
+    [transactions, liabilities, settings.cashOpening]
   )
   const cash = useMemo(
     () => cashBalance(transactions, settings.cashOpening),
     [transactions, settings.cashOpening]
   )
-  const investMarket = useMemo(
-    () => investSummary(securities, investTxns, fxRate, hkdRate).marketCNY,
-    [securities, investTxns, fxRate, hkdRate]
-  )
-  const loanCount = liabilities.filter((l) => l.kind !== 'credit').length
-  const liabTotal = useMemo(
-    () => liabilitiesTotal(liabilities, transactions),
-    [liabilities, transactions]
+  const debt = useMemo(
+    () => creditLiability(transactions) + liabilitiesTotal(liabilities, transactions),
+    [transactions, liabilities]
   )
   const themeLabel: Record<ThemeMode, string> = {
     light: '浅色',
@@ -93,12 +75,6 @@ export default function Settings() {
       title: '数据与资产',
       items: [
         { to: '/settings/balance', label: '资产负债', hint: fmtMoney(nw, 'CNY'), icon: '💰' },
-        {
-          to: '/settings/liabilities',
-          label: '长期负债',
-          hint: loanCount ? `${loanCount} 项 · ${fmtMoney(liabTotal, 'CNY', { compact: true })}` : '暂无',
-          icon: '🚗',
-        },
         { to: '/settings/categories', label: '分类管理', hint: '收支分类', icon: '🗂' },
         { to: '/settings/data', label: '数据备份与导入', hint: backupText, icon: '📦' },
       ],
@@ -159,8 +135,8 @@ export default function Settings() {
             <span className="text-sub">{fmtMoney(cash, 'CNY', { compact: true })}</span>
           </div>
           <div className="flex justify-between">
-            <span className="text-faint">投资市值</span>
-            <span className="text-sub">{fmtMoney(investMarket, 'CNY', { compact: true })}</span>
+            <span className="text-faint">总负债</span>
+            <span className="text-sub">{fmtMoney(debt, 'CNY', { compact: true })}</span>
           </div>
         </div>
       </button>

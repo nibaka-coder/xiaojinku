@@ -5,7 +5,7 @@ import { liabilityCurrentBalance } from '@/lib/calc'
 import { fmtMoney } from '@/lib/money'
 import Modal from '@/components/Modal'
 import ConfirmDialog from '@/components/ConfirmDialog'
-import SubPage from './SubPage'
+import SubPage from './settings/SubPage'
 import type { Liability, Transaction } from '@/types'
 
 const LIAB_ICONS = ['🚗', '🏠', '🎓', '💊', '💼', '📦']
@@ -51,7 +51,7 @@ export default function Liabilities() {
   const editingCurrent = Math.max(0, (editing?.balance ?? 0) - repaidForEdit)
 
   return (
-    <SubPage title="长期负债">
+    <SubPage title="长期负债" backTo={null}>
       <section className="card space-y-3">
         <div className="flex items-center justify-between">
           <h2 className="font-medium text-main">长期负债</h2>

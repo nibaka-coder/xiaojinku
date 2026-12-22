@@ -5,12 +5,12 @@ import { Icon, Glyph } from '@/components/Icon'
 type NavChild = { to: string; label: string }
 type NavItem =
   | { to: string; label: string; icon: string; single: true }
-  | { label: string; icon: string; children: NavChild[] }
+  | { label: string; icon: string; single?: false; children: NavChild[] }
 
 const NAV: NavItem[] = [
   { to: '/', label: '概览', icon: 'leaf', single: true },
   {
-    label: '日常开销',
+    label: '记账',
     icon: 'receipt',
     children: [
       { to: '/add', label: '记账' },
@@ -18,8 +18,9 @@ const NAV: NavItem[] = [
       { to: '/statistics', label: '统计' },
     ],
   },
+  { to: '/liabilities', label: '负债', icon: 'car', single: true },
   {
-    label: '投资管理',
+    label: '投资',
     icon: 'chart',
     children: [
       { to: '/invest/holdings', label: '持仓总览' },
@@ -29,6 +30,9 @@ const NAV: NavItem[] = [
   },
   { to: '/settings', label: '设置', icon: 'gear', single: true },
 ]
+
+// 移动端底栏：概览 / 记账 / 负债 / 投资 / 设置（各工具互不交叉，投资保留独立入口）
+const TAB_LABELS = ['概览', '记账', '负债', '投资', '设置']
 
 const DAILY = ['/add', '/transactions', '/statistics']
 const DAILY_LABELS = ['记账', '流水', '统计']
@@ -42,6 +46,7 @@ const PAGE_TITLES: Record<string, string> = {
   '/add': '记账',
   '/transactions': '流水',
   '/statistics': '统计',
+  '/liabilities': '负债',
   '/invest/holdings': '持仓总览',
   '/invest/trades': '交易记录',
   '/invest/dividends': '分红助手',
@@ -65,7 +70,7 @@ function childActive(childTo: string, path: string): boolean {
 
 export default function Layout() {
   const [open, setOpen] = useState(false)
-  const [expanded, setExpanded] = useState<Record<string, boolean>>({ 日常开销: true })
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({ 记账: true })
   const location = useLocation()
   const navigate = useNavigate()
   const path = location.pathname
@@ -167,7 +172,7 @@ export default function Layout() {
 
         <main className="flex-1 px-4 pb-[calc(7rem+env(safe-area-inset-bottom))] md:pb-10 pt-4 md:px-8 md:pt-6 w-full">
           <div className="max-w-3xl mx-auto w-full">
-            {/* 移动端：日常开销 / 投资管理 分段切换（导航机制不变） */}
+            {/* 移动端：记账 / 投资 内部分段切换（导航机制不变） */}
             {inDaily && (
               <div className="md:hidden mb-4">
                 <div className="seg w-full">
@@ -209,7 +214,7 @@ export default function Layout() {
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
       >
         <div className="flex items-stretch justify-around h-16">
-          {NAV.filter((n) => n.single === true || n.label === '日常开销' || n.label === '投资管理').map(
+          {NAV.filter((n) => TAB_LABELS.includes(n.label)).map(
             (item) => {
               const active = item.single
                 ? path === (item as any).to

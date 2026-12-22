@@ -45,20 +45,15 @@ export default function Overview() {
   const investTxns = useStore((s) => s.investTxns)
   const fxRate = useStore((s) => s.settings.fxRate.rate)
   const hkdRate = useStore((s) => s.settings.hkdRate.rate)
-  const costBasis = useStore((s) => s.settings.costBasis ?? 'actual')
 
   const curYm = ym(new Date())
   const credit = useMemo(() => creditLiability(transactions), [transactions])
   const liab = useMemo(() => liabilitiesTotal(liabilities, transactions), [liabilities, transactions])
   const nw = useMemo(
-    () => netWorth(transactions, liabilities, cashOpening, securities, investTxns, fxRate, hkdRate),
-    [transactions, liabilities, cashOpening, securities, investTxns, fxRate, hkdRate]
+    () => netWorth(transactions, liabilities, cashOpening),
+    [transactions, liabilities, cashOpening]
   )
   const cash = useMemo(() => cashBalance(transactions, cashOpening), [transactions, cashOpening])
-  const investM = useMemo(
-    () => investSummary(securities, investTxns, fxRate, hkdRate, costBasis).marketCNY,
-    [securities, investTxns, fxRate, hkdRate, costBasis]
-  )
   const ms = useMemo(() => monthlySummary(curYm, transactions), [curYm, transactions])
 
   // 环比：上月
@@ -88,18 +83,8 @@ export default function Overview() {
   // 净资产走势（近一年，固定区间）
   const nwMonths = useMemo(() => lastNMonths(12), [])
   const nwTrend = useMemo(
-    () =>
-      netWorthTrend(
-        nwMonths,
-        transactions,
-        liabilities,
-        cashOpening,
-        securities,
-        investTxns,
-        fxRate,
-        hkdRate
-      ),
-    [nwMonths, transactions, liabilities, cashOpening, securities, investTxns, fxRate, hkdRate]
+    () => netWorthTrend(nwMonths, transactions, liabilities, cashOpening),
+    [nwMonths, transactions, liabilities, cashOpening]
   )
   const nwYearDelta = useMemo(() => {
     if (nwTrend.length < 2) return 0
@@ -119,7 +104,7 @@ export default function Overview() {
           return [
             d.ym,
             `净资产 ${fmtMoney(d.net, 'CNY')}`,
-            `现金 ${fmtMoney(d.cash, 'CNY')} · 投资 ${fmtMoney(d.invest, 'CNY')} · 负债 ${fmtMoney(d.debt, 'CNY')}`,
+            `现金 ${fmtMoney(d.cash, 'CNY')} · 负债 ${fmtMoney(d.debt, 'CNY')}`,
           ].join('<br/>')
         },
       },
@@ -182,12 +167,12 @@ export default function Overview() {
             <div className="v tabular-nums">{fmtMoney(cash, 'CNY', { compact: true })}</div>
           </div>
           <div>
-            <div className="k">投资市值</div>
-            <div className="v tabular-nums">{fmtMoney(investM, 'CNY', { compact: true })}</div>
+            <div className="k">信用负债</div>
+            <div className="v tabular-nums">{fmtMoney(credit, 'CNY', { compact: true })}</div>
           </div>
           <div>
-            <div className="k">总负债</div>
-            <div className="v tabular-nums">{fmtMoney(credit + liab, 'CNY', { compact: true })}</div>
+            <div className="k">长期负债</div>
+            <div className="v tabular-nums">{fmtMoney(liab, 'CNY', { compact: true })}</div>
           </div>
         </div>
       </section>
@@ -206,13 +191,13 @@ export default function Overview() {
       <section className="card">
         <EChart option={nwOption} height={180} />
         <p className="text-xs text-faint mt-1">
-          现金与负债按交易台账精确推导至各月末；投资部分为「当月持股 × 当前价」的估算值。
+          现金与负债按交易台账精确推导至各月末；投资为独立模块，不计入本走势。
         </p>
       </section>
 
-      {/* 日常开销：标题归一，卡片内边距与间距统一 */}
+      {/* 记账：标题归一，卡片内边距与间距统一 */}
       <div className="sect-title">
-        日常开销
+        记账
         <button className="side" onClick={() => navigate('/statistics')}>统计 ›</button>
       </div>
       <section className="card">
@@ -230,7 +215,7 @@ export default function Overview() {
             </div>
           </div>
           <div>
-            <div className="text-xs text-faint">净额</div>
+            <div className="text-xs text-faint">本月结余</div>
             <div className="font-semibold tabular-nums" style={{ color: ms.net >= 0 ? 'var(--accent)' : 'var(--danger-text)' }}>
               {fmtMoney(ms.net, 'CNY', { sign: true, compact: true })}
             </div>
@@ -332,6 +317,9 @@ function InvestOverviewCard({
             </div>
           </div>
         )}
+        <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
+          独立模块，不计入上方净资产
+        </p>
       </section>
     </>
   )

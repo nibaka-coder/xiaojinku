@@ -12,7 +12,7 @@ import Transactions from './pages/Transactions'
 import Statistics from './pages/Statistics'
 import Settings from './pages/Settings'
 import Balance from './pages/settings/Balance'
-import Liabilities from './pages/settings/Liabilities'
+import Liabilities from './pages/Liabilities'
 import CategoriesPage from './pages/settings/CategoriesPage'
 import DataPage from './pages/settings/DataPage'
 import Appearance from './pages/settings/Appearance'
@@ -97,6 +97,7 @@ export default function App() {
           <Route path="/add" element={<AddTransaction />} />
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/statistics" element={<Statistics />} />
+          <Route path="/liabilities" element={<Liabilities />} />
           <Route path="/invest" element={<Navigate to="/invest/holdings" replace />} />
           <Route path="/invest/holdings" element={<Holdings />} />
           <Route path="/invest/trades" element={<Trades />} />
@@ -104,7 +105,7 @@ export default function App() {
           <Route path="/invest/dividends" element={<DividendAssistant />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/settings/balance" element={<Balance />} />
-          <Route path="/settings/liabilities" element={<Liabilities />} />
+          <Route path="/settings/liabilities" element={<Navigate to="/liabilities" replace />} />
           <Route path="/settings/categories" element={<CategoriesPage />} />
           <Route path="/settings/data" element={<DataPage />} />
           <Route path="/settings/appearance" element={<Appearance />} />
