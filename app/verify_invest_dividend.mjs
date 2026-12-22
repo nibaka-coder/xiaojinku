@@ -314,13 +314,13 @@ ok('侧边栏可展开投资', expandedOk)
 ok('侧边栏有「分红助手」', navText.includes('分红助手'), navText.replace(/\n/g, ' | ').slice(0, 120))
 ok('侧边栏有独立「负债」入口', navText.includes('负债'), navText.replace(/\n/g, ' | ').slice(0, 120))
 
-const ovText = await page.evaluate(() => document.querySelector('main')?.innerText ?? '')
-ok('概览页已无「券商现金」格子', !ovText.includes('券商现金'))
-ok(
-  '净资产主卡三子项齐全（现金/信用负债/长期负债）',
-  ['现金', '信用负债', '长期负债'].every((k) => ovText.includes(k))
-)
-ok('投资卡片标注独立口径', ovText.includes('独立模块，不计入上方净资产'))
+const home = await page.evaluate(() => ({
+  main: document.querySelector('main')?.innerText ?? '',
+  hash: location.hash,
+}))
+ok('根路径落在记账页（概览已移除）', home.hash === '#/add', home.hash)
+ok('已无净资产主卡 / 走势 / 券商现金', !['净资产', '走势', '券商现金'].some((k) => home.main.includes(k)))
+ok('已无投资概览卡', !home.main.includes('独立模块，不计入上方净资产'))
 
 await page.goto(base + '?t=' + Date.now() + '#/invest/dividends', { waitUntil: 'networkidle2' })
 await new Promise((r) => setTimeout(r, 2500))

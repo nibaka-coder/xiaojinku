@@ -8,7 +8,6 @@ type NavItem =
   | { label: string; icon: string; single?: false; children: NavChild[] }
 
 const NAV: NavItem[] = [
-  { to: '/', label: '概览', icon: 'leaf', single: true },
   {
     label: '记账',
     icon: 'receipt',
@@ -31,8 +30,8 @@ const NAV: NavItem[] = [
   { to: '/settings', label: '设置', icon: 'gear', single: true },
 ]
 
-// 移动端底栏：概览 / 记账 / 负债 / 投资 / 设置（各工具互不交叉，投资保留独立入口）
-const TAB_LABELS = ['概览', '记账', '负债', '投资', '设置']
+// 移动端底栏：记账 / 负债 / 投资 / 设置（各工具互不交叉，投资保留独立入口）
+const TAB_LABELS = ['记账', '负债', '投资', '设置']
 
 const DAILY = ['/add', '/transactions', '/statistics']
 const DAILY_LABELS = ['记账', '流水', '统计']
@@ -42,7 +41,6 @@ const INVEST_LABELS = ['持仓', '记录', '分红']
 
 // 移动端顶部栏显示当前页名；页面内的大标题只在桌面端保留（侧边栏高亮已指示位置）
 const PAGE_TITLES: Record<string, string> = {
-  '/': '概览',
   '/add': '记账',
   '/transactions': '流水',
   '/statistics': '统计',
@@ -96,7 +94,6 @@ export default function Layout() {
           <NavLink
             key={item.to}
             to={item.to}
-            end={item.to === '/'}
             onClick={() => setOpen(false)}
             className={({ isActive }) => `nav-link ${isActive ? 'nav-link-active' : ''}`}
           >

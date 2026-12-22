@@ -6,7 +6,6 @@ import Layout from './components/Layout'
 import LockScreen from './components/LockScreen'
 import LoadingScreen from './components/LoadingScreen'
 import SyncConflictDialog from './components/SyncConflictDialog'
-import Overview from './pages/Overview'
 import AddTransaction from './pages/AddTransaction'
 import Transactions from './pages/Transactions'
 import Statistics from './pages/Statistics'
@@ -93,7 +92,7 @@ export default function App() {
       )}
       <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<Overview />} />
+          <Route path="/" element={<Navigate to="/add" replace />} />
           <Route path="/add" element={<AddTransaction />} />
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/statistics" element={<Statistics />} />
@@ -113,7 +112,7 @@ export default function App() {
           <Route path="/settings/fx" element={<Fx />} />
           <Route path="/settings/invest" element={<InvestSettings />} />
           <Route path="/settings/sync" element={<SyncSettings />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/add" replace />} />
         </Route>
       </Routes>
       <SyncConflictDialog

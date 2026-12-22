@@ -1,5 +1,5 @@
-// v2.32 专项验证：记账/负债拆块 + 投资入口保留但净资产不再含投资
-// A) calc 纯函数口径  B) 真渲染：移动端导航、负债页可达、口径文案、浅/暗无溢出
+// v2.33 专项验证：概览页移除、默认落在记账页（承接 v2.32 的净资产口径断言）
+// A) calc 纯函数口径  B) 真渲染：导航四项、路由重定向、负债页可达、浅/暗无溢出
 import esbuild from 'esbuild'
 import os from 'node:os'
 import path from 'node:path'
@@ -62,7 +62,7 @@ ok('走势 = 现金 − 负债', trend.every((p) => near(p.net, p.cash - p.debt)
 // ===== B) 真渲染 =====
 console.log('\n=== B) 真渲染 ===')
 const dist = path.resolve('dist')
-const shots = path.resolve('../.workbuddy/ui-shots-v232')
+const shots = path.resolve('../.workbuddy/ui-shots-v233')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
@@ -86,7 +86,7 @@ page.on('console', (m) => {
   if (m.type() === 'error' && !/favicon|404/i.test(m.text())) errors.push('CONSOLE: ' + m.text())
 })
 
-const ROUTES = ['/', '/add', '/transactions', '/statistics', '/liabilities', '/invest/holdings', '/settings']
+const ROUTES = ['/add', '/transactions', '/statistics', '/liabilities', '/invest/holdings', '/settings']
 const goto = async (route) => {
   await page.goto(`${base}?t=${Date.now()}#${route}`, { waitUntil: 'networkidle2' })
   await new Promise((r) => setTimeout(r, 420))
@@ -111,14 +111,18 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
     const p = await probe()
     ok(`${tag} ${route} 非空渲染`, p.rootLen > 1000, `root ${p.rootLen}`)
     ok(`${tag} ${route} 无横向溢出`, p.overflowX <= 0, `ovfX ${p.overflowX}`)
-    ok(`${tag} 底栏五项`, JSON.stringify(p.tabs) === JSON.stringify(['概览', '记账', '负债', '投资', '设置']), JSON.stringify(p.tabs))
-    if (route === '/' && tag === '390-light') {
-      ok('主卡三栏为现金/信用负债/长期负债', ['现金', '信用负债', '长期负债'].every((k) => p.main.includes(k)))
-      ok('主卡不再显示投资市值', !p.main.includes('投资市值'))
-      ok('投资卡标注独立口径', p.main.includes('独立模块，不计入上方净资产'))
-      ok('走势说明已改为投资不参与', p.main.includes('投资为独立模块，不计入本走势'))
-      ok('记账卡显示本月结余', p.main.includes('本月结余'))
-      await page.screenshot({ path: path.join(shots, '390-overview.png') })
+    ok(`${tag} 底栏四项`, JSON.stringify(p.tabs) === JSON.stringify(['记账', '负债', '投资', '设置']), JSON.stringify(p.tabs))
+    ok(`${tag} 无概览入口`, !p.tabs.includes('概览') && !p.header.includes('概览'))
+    if (tag === '390-light') {
+      // 设置页的「净资产速览」是刻意保留的明细入口，不算概览残留
+      const banned = route === '/settings'
+        ? ['走势', '本年累计', '独立模块，不计入上方净资产']
+        : ['净资产', '走势', '本年累计', '独立模块，不计入上方净资产']
+      ok(`${route} 已无概览汇总内容`, !banned.some((k) => p.main.includes(k)), p.main.slice(0, 80).replace(/\n/g, ' | '))
+    }
+    if (route === '/add' && tag === '390-light') {
+      ok('记账页顶栏显示「记账」', p.header.includes('记账'), p.header)
+      await page.screenshot({ path: path.join(shots, '390-add.png') })
     }
     if (route === '/liabilities' && tag === '390-light') {
       ok('负债页独立可达', p.main.includes('长期负债') && p.header.includes('负债'), p.header)
@@ -129,13 +133,20 @@ for (const [w, h, tag, dark] of [[390, 844, '390-light', false], [360, 780, '360
     if (route === '/settings' && tag === '390-light') {
       ok('设置页已无长期负债入口', !p.main.includes('长期负债'))
       ok('设置速览显示总负债', p.main.includes('总负债'))
+      ok('设置页仍保留净资产速览', p.main.includes('净资产'))
     }
   }
 }
 
-// 底栏「负债」点击可达
+// 根路径与未知路径都落到记账页
 await page.setViewport({ width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true })
 await goto('/')
+ok('/ 重定向到 /add', (await probe()).hash === '#/add', (await probe()).hash)
+await goto('/some/old/path')
+ok('未知路径重定向到 /add', (await probe()).hash === '#/add')
+
+// 底栏「负债」点击可达
+await goto('/add')
 await page.evaluate(() => {
   const nav = [...document.querySelectorAll('nav')].find((n) => getComputedStyle(n).position === 'fixed')
   ;[...nav.querySelectorAll('button')].find((b) => b.innerText.trim() === '负债').click()
@@ -149,10 +160,11 @@ ok('/settings/liabilities 重定向到 /liabilities', (await probe()).hash === '
 
 // 桌面侧栏
 await page.setViewport({ width: 1280, height: 900 })
-await goto('/')
+await goto('/add')
 const aside = await page.evaluate(() => document.querySelector('aside')?.innerText.replace(/\s+/g, ' ').trim() ?? '')
 ok('桌面侧栏含独立「负债」项', aside.includes('负债'), aside.slice(0, 120))
-await page.screenshot({ path: path.join(shots, 'desktop-overview.png') })
+ok('桌面侧栏已无「概览」', !aside.includes('概览'), aside.slice(0, 120))
+await page.screenshot({ path: path.join(shots, 'desktop-add.png') })
 
 ok('全程无控制台/页面报错', errors.length === 0, errors.slice(0, 3).join(' | '))
 await browser.close()
