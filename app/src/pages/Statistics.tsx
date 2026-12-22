@@ -100,6 +100,13 @@ export default function Statistics() {
   )
 
   const periodLabel = range === 'month' ? '本月' : range === 'custom' ? '区间' : `近${months.length}月`
+  const periodDisplay = useMemo(
+    () =>
+      range === 'month'
+        ? `${months[0].slice(0, 4)} 年 ${Number(months[0].slice(5))} 月`
+        : `${months[0]} ~ ${months[months.length - 1]}`,
+    [range, months]
+  )
 
   const trendOption = useMemo<EChartsOption>(
     () => ({
@@ -216,50 +223,65 @@ export default function Statistics() {
           </div>
         </div>
       </section>
-      <p className="text-xs text-faint -mt-2">按实际收付计算；费用摊销成本在下方独立列示。</p>
+      <p className="text-xs text-faint -mt-2">按实际收付计算；摊销成本另表列示。</p>
 
-      {/* 费用摊销：成本口径独立列示，紧跟收入 / 支出 / 结余 */}
+      {/* 摊销成本明细：结构化成本口径表，紧跟收入 / 支出 / 结余 */}
       <section className="card">
-        <div className="flex items-center justify-between gap-2 mb-2">
-          <h2 className="font-medium text-main">费用摊销 · 成本口径</h2>
-          <span className="text-xs text-faint shrink-0">独立列示</span>
+        <div className="flex items-baseline justify-between gap-2">
+          <h2 className="font-medium text-main">摊销成本明细</h2>
+          <span className="text-xs text-faint shrink-0 tabular-nums">{periodDisplay}</span>
         </div>
-        <div className="flex justify-between text-sm">
-          <span className="text-faint">{periodLabel}成本（含分摊）</span>
-          <span className="font-semibold">{fmtMoney(costExpense, 'CNY')}</span>
+        <div className="text-xs text-faint mt-0.5">成本口径 · 备查</div>
+
+        <div className="flex justify-between text-xs text-faint mt-3 pb-1.5 border-b border-card-2">
+          <span>项目</span>
+          <span>金额</span>
         </div>
-        <div className="flex justify-between text-sm mt-1">
-          <span className="text-faint">实际支出 / 摊销调整</span>
-          <span className="text-sub">
-            {fmtMoney(actual.expense, 'CNY')}
-            <span className="text-faint mx-1">·</span>
-            {fmtMoney(costExpense - actual.expense, 'CNY', { sign: true })}
-          </span>
+        <div className="flex justify-between text-sm pt-2">
+          <span className="text-sub">本期摊销成本</span>
+          <span className="font-semibold tabular-nums">{fmtMoney(costExpense, 'CNY')}</span>
         </div>
-        {amortItems.length > 0 ? (
-          <div className="mt-2 pt-2 border-t border-card-2 space-y-1.5">
-            {amortItems.map(({ t, perMonth, inRange }) => (
-              <div key={t.id} className="py-1">
-                <div className="flex items-center justify-between gap-3 text-sm">
-                  <div className="text-main truncate min-w-0">
-                    {t.note || t.payee || categories.find((c) => c.id === t.category_id)?.name || '交易'}
-                  </div>
-                  <span className="text-sub shrink-0">本期计入 {fmtMoney(inRange, 'CNY')}</span>
-                </div>
-                <div className="text-xs text-faint mt-0.5">
-                  每月 {fmtMoney(perMonth, 'CNY')} · {t.amortize_months} 期 · 自 {t.amortize_start_ym}
-                </div>
-              </div>
-            ))}
+        <div className="flex justify-between text-sm pt-2">
+          <span className="text-sub">实际支出</span>
+          <span className="tabular-nums">{fmtMoney(actual.expense, 'CNY')}</span>
+        </div>
+        <div className="flex justify-between text-sm pt-2">
+          <span className="text-sub">摊销调整</span>
+          <span className="tabular-nums">{fmtMoney(costExpense - actual.expense, 'CNY', { sign: true })}</span>
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-card-2">
+          <div className="flex justify-between text-xs text-faint">
+            <span>摊销项目</span>
+            <span>每月 / 期数 · 本期计入</span>
           </div>
-        ) : (
-          <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
-            暂无费用摊销记录；在记账页启用「费用摊销」后，此处列示各期分摊成本。
-          </p>
-        )}
-        <p className="text-xs text-faint mt-2 pt-2 border-t border-card-2">
-          此处仅列示摊销后的每月成本；上方收入 / 支出 / 结余及下方分类占比、排行、趋势与流水均按实际收付计算，现金与净资产不受影响。
-        </p>
+          {amortItems.length > 0 ? (
+            <div className="mt-1 space-y-1">
+              {amortItems.map(({ t, perMonth, inRange }) => (
+                <div key={t.id} className="flex items-start justify-between gap-3 text-sm py-1">
+                  <div className="min-w-0">
+                    <div className="text-main truncate">
+                      {t.note || t.payee || categories.find((c) => c.id === t.category_id)?.name || '交易'}
+                    </div>
+                    <div className="text-xs text-faint">{t.amortize_start_ym} 起</div>
+                  </div>
+                  <div className="shrink-0 text-right tabular-nums">
+                    <div className="text-xs text-sub">
+                      {fmtMoney(perMonth, 'CNY')} × {t.amortize_months}
+                    </div>
+                    <div className="text-main">{fmtMoney(inRange, 'CNY')}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="text-center text-faint text-sm py-5">本期无摊销记录</div>
+          )}
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-card-2 text-xs text-faint">
+          本表为成本口径备查，不影响结余、现金及净资产。
+        </div>
       </section>
 
       {/* 分类占比：环形图 + 中心总支出 + 分类明细图例 */}
