@@ -112,6 +112,12 @@ const shots = path.resolve('../.workbuddy/ui-shots-v237')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
+  // 仅此回环业务测试模拟已通过网关，独立认证回归见 verify_session.mjs。
+  if (p === '/session-check.php' && req.method === 'POST') {
+    res.writeHead(200, {'Content-Type':'application/json'})
+    res.end(JSON.stringify({check:req.headers['x-app-check']}))
+    return
+  }
   const f = path.join(dist, p === '/' ? 'index.html' : p)
   if (!fs.existsSync(f)) { res.writeHead(404); res.end('404'); return }
   const ext = path.extname(f)

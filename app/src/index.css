@@ -2,6 +2,17 @@
 @tailwind components;
 @tailwind utilities;
 
+#root[hidden], #session-lock[hidden], #session-lock [hidden] { display: none !important; }
+#session-lock {
+  position: fixed; inset: 0; display: grid; align-content: center; justify-items: center;
+  padding: 24px; gap: 16px; background: var(--bg); color: var(--text); text-align: center;
+}
+#session-lock strong { font-size: 24px; }
+#session-lock p { color: var(--text-sub); }
+#session-lock button, #session-lock a {
+  background: var(--accent-strong); color: white; border-radius: 12px; padding: 12px 24px;
+}
+
 /* ===== 治愈系设计 token ===== */
 :root {
   --bg: #f6f3ee;
