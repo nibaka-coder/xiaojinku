@@ -1,0 +1,38 @@
+.vault-width {max-width:1160px;margin:auto;padding-inline:24px}
+.vault-bar {background:var(--card);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:30}
+.vault-bar .vault-width,.vault-bar nav,.vault-bar nav a,.vault-row {display:flex;align-items:center}
+.vault-bar .vault-width {justify-content:space-between;height:72px}
+.vault-bar nav {gap:28px;color:var(--text-sub)}
+.vault-bar nav a {gap:6px;font-weight:500;font-size:15px}
+.vault-bar nav a.active,.vault-home .text-accent {color:var(--accent-strong)}
+.vault-bar nav a[href="#/add"] {background:#059669;color:white;padding:10px 16px;border-radius:14px;box-shadow:0 5px 14px #05966922}
+main.vault-width {padding-block:28px 60px}
+.vault-home {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:22px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.vault-home .card {padding:26px;background:var(--card);border:1px solid var(--border);border-radius:20px;box-shadow:0 2px 5px #17212e03}
+.vault-home h2 {font-weight:650;font-size:18px}
+.vault-home select {background:transparent;color:var(--text-sub);font-size:13px}
+.vault-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;color:var(--text-sub);font-size:14px}
+.vault-grid b {display:block;margin-top:6px;color:var(--text);font-size:20px;font-weight:600}
+.vault-grid>:nth-child(even) {border-left:1px solid var(--border);padding-left:18px}
+.vault-row {gap:12px;font-size:14px;padding-block:11px}
+.vault-row+.vault-row {border-top:1px solid var(--border)}
+.vault-row>span {padding:10px;color:var(--accent-strong);background:var(--accent-soft);border-radius:12px}
+.vault-row b {max-width:48%}
+@media(min-width:768px){
+  .vault-home section:nth-child(2) .vault-grid {row-gap:40px;margin-top:38px}
+}
+@media(max-width:767px){
+  .vault-width {padding-inline:16px}
+  .vault-bar {background:var(--bg);border:0;padding-top:env(safe-area-inset-top)}
+  .vault-bar .vault-width {height:54px}
+  .vault-bar nav {position:fixed;inset:auto 0 0;background:var(--card);padding:10px 0 calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--border);gap:0;justify-content:space-around}
+  .vault-bar nav a {flex-direction:column;font-size:12px;min-width:48px}
+  .vault-bar nav a[href="#/add"] {padding:13px}
+  .vault-bar nav a[href="#/add"] span {display:none}
+  main.vault-width {padding-block:0 calc(100px + env(safe-area-inset-bottom))}
+  .vault-home {grid-template-columns:minmax(0,1fr);gap:14px}
+  .vault-home .card {padding:17px}
+  .vault-grid {font-size:13px;gap:12px}
+  .vault-grid b {font-size:16px}
+  .vault-home h2 {font-size:16px}
+}

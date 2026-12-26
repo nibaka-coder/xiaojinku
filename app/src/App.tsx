@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react'
 import { Routes, Route, Navigate } from 'react-router-dom'
 import { useStore } from './store/useStore'
 import { useSyncStore, startSyncWatcher } from './store/useSyncStore'
-import Layout from './components/Layout'
+import Layout from './components/VaultLayout'
+import Home from './pages/Home'
 import LockScreen from './components/LockScreen'
 import LoadingScreen from './components/LoadingScreen'
 import SyncConflictDialog from './components/SyncConflictDialog'
@@ -92,7 +93,7 @@ export default function App() {
       )}
       <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<Navigate to="/add" replace />} />
+          <Route path="/" element={<Home />} />
           <Route path="/add" element={<AddTransaction />} />
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/statistics" element={<Statistics />} />

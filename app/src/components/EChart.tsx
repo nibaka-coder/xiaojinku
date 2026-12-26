@@ -5,7 +5,7 @@ import * as echarts from 'echarts/core'
 import { BarChart, LineChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import type { ECharts, EChartsOption } from 'echarts'
+import type { EChartsOption } from 'echarts'
 
 echarts.use([
   LineChart,
@@ -20,7 +20,7 @@ echarts.use([
 // 通用 ECharts 容器：自适应宽度，option 变化时重绘
 export default function EChart({ option, height = 260 }: { option: EChartsOption; height?: number }) {
   const ref = useRef<HTMLDivElement>(null)
-  const chart = useRef<ECharts | null>(null)
+  const chart = useRef<ReturnType<typeof echarts.init> | null>(null)
   useEffect(() => {
     if (!ref.current) return
     chart.current = echarts.init(ref.current)

@@ -15,18 +15,18 @@
 
 /* ===== 治愈系设计 token ===== */
 :root {
-  --bg: #f6f3ee;
-  --bg-soft: #fbf9f5;
+  --bg: #f5f6f8;
+  --bg-soft: #f7f9fb;
   --card: #ffffff;
-  --card-2: #fbf8f3;
-  --text: #2e2c33;
-  --text-sub: #716e79;
+  --card-2: #f5f7f9;
+  --text: #17212e;
+  --text-sub: #626c7b;
   --text-faint: #736d7b;
   --border: rgba(46, 44, 51, 0.08);
   --border-strong: rgba(46, 44, 51, 0.14);
-  --accent: #5fa896;
-  --accent-strong: #3d7266;
-  --accent-soft: #e7f1ed;
+  --accent: #059669;
+  --accent-strong: #047857;
+  --accent-soft: #e1f6ee;
   --expense: #ec9a8e;
   --expense-soft: #fbeeeb;
   --income: #7cc6a6;
