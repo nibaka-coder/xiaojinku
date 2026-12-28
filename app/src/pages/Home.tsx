@@ -76,7 +76,7 @@ export default function Home(){
         {!recent.length && <Link to="/add" className="block py-5 text-center text-sub">还没有流水，记下第一笔 ›</Link>}
         {recent.map(t=>{
           const category=categories.find(c=>c.id===t.category_id)
-          const label=t.is_repayment?'还款':t.is_investment_transfer?'投资划转':category?.name??(t.type==='income'?'收入':'支出')
+          const label=t.is_balance_adjustment?'余额校准':t.is_repayment?'还款':t.is_investment_transfer?'投资划转':category?.name??(t.type==='income'?'收入':'支出')
           return <div key={t.id} className="vault-row">
             <span><Glyph value={category?.icon||'wallet'} size={19}/></span>
             <div className="min-w-0 flex-1"><div className="truncate font-medium">{t.payee||t.note||label}</div>

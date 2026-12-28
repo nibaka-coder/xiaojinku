@@ -122,7 +122,7 @@ export default function Statistics() {
   const amortItems = useMemo(
     () =>
       transactions
-        .filter((t) => t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer && isAmortized(t))
+        .filter((t) => t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer && !t.is_balance_adjustment && isAmortized(t))
         .map((t) => ({
           t,
           perMonth: t.amount / (t.amortize_months || 1),

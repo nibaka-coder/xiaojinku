@@ -37,6 +37,7 @@ export interface Transaction {
   liability_id?: string // 还款所冲减的负债 id（信用池为 'credit_pool'）
   // 投资转账：现金与券商账户间的划款（转出/回收），仅影响现金余额，不计入日常开销/分类统计
   is_investment_transfer?: boolean
+  is_balance_adjustment?: boolean // 余额校准：仅影响现金与净资产，type 表示调增或调减
   // 摊销（车险/年度会员等一次性支付、按区间分摊成本的支出）：
   // 标记后，统计口径下该笔按「总额 ÷ 期数」分摊到各月（末月承担尾差，总额不变）；
   // 现金余额与净资产仍按实际付款日与全额计算（钱确实当天出去了）。

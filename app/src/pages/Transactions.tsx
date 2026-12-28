@@ -8,11 +8,11 @@ import { isAmortized } from '@/lib/calc'
 import type { Transaction } from '@/types'
 import AddTransaction from './AddTransaction'
 
-const types = {all:'全部',expense:'支出',income:'收入',repay:'还款',transfer:'投资划转'} as const
+const types = {all:'全部',expense:'支出',income:'收入',repay:'还款',transfer:'投资划转',adjust:'余额校准'} as const
 const periods = {month:'本月','3':'近3月','6':'近6月','12':'近1年',custom:'自定义'} as const
 type Kind=keyof typeof types
 type Period=keyof typeof periods
-const kind=(t:Transaction)=>t.is_investment_transfer?'transfer':t.is_repayment?'repay':t.type
+const kind=(t:Transaction)=>t.is_balance_adjustment?'adjust':t.is_investment_transfer?'transfer':t.is_repayment?'repay':t.type
 const money=(n:number)=>fmtMoney(n,'CNY')
 function dateLabel(day:string) {
   const [y,m,d]=day.split('-').map(Number)
@@ -23,10 +23,11 @@ function dateLabel(day:string) {
 }
 
 function sums(items:Transaction[]) {
-  const totals={expense:0,income:0,repay:0,transferIn:0,transferOut:0}
+  const totals={expense:0,income:0,repay:0,transferIn:0,transferOut:0,adjust:0}
   for(const t of items){
     const key=kind(t)
     if(key==='transfer')totals[t.type==='income'?'transferIn':'transferOut']+=t.amount
+    else if(key==='adjust')totals.adjust+=Math.round(t.amount*100)*(t.type==='income'?1:-1)
     else totals[key]+=t.amount
   }
   return totals
@@ -97,7 +98,8 @@ export default function Transactions() {
     }
     return visible
   },[rows,limit])
-  const special=totals.repay||totals.transferIn||totals.transferOut
+  const adjusted=rows.some(r=>r.k==='adjust')
+  const special=totals.repay||totals.transferIn||totals.transferOut||adjusted
   return <div className="ledger">
     <div className="ledger-period">
       <select value={period} aria-label="流水周期" onChange={e=>{periodChange(e.target.value as Period);setLimit(60)}}>
@@ -120,7 +122,7 @@ export default function Transactions() {
       <div className="flex gap-2 flex-wrap">{(Object.keys(types) as Kind[]).map(k=>
         <button key={k} className="chip" aria-pressed={type===k} onClick={()=>{setType(k);setCategory('');setLimit(60)}}>{types[k]}</button>)}</div>
       <div className="flex items-center justify-between gap-3 mt-3">
-        {type!=='transfer'&&type!=='repay'&&<select className="input min-w-0" aria-label="流水分类" value={category} onChange={e=>{setCategory(e.target.value);setLimit(60)}}>
+        {type!=='transfer'&&type!=='repay'&&type!=='adjust'&&<select className="input min-w-0" aria-label="流水分类" value={category} onChange={e=>{setCategory(e.target.value);setLimit(60)}}>
           <option value="">全部分类</option>
           {categories.filter(c=>type==='all'||c.type===type).map(c=><option key={c.id} value={c.id}>{c.name} · {types[c.type]}</option>)}
         </select>}
@@ -135,6 +137,7 @@ export default function Transactions() {
       {(totals.expense>0||!special)&&<span>支出 <b>{money(totals.expense)}</b></span>}
       {(totals.income>0||!special)&&<span>收入 <b className="ledger-income">{money(totals.income)}</b></span>}
       {totals.repay>0&&<span>还款 <b>{money(totals.repay)}</b></span>}
+      {adjusted&&<span>校准净额 <b>{totals.adjust>0?'+':''}{money(totals.adjust/100)}</b></span>}
       {totals.transferIn>0&&<span>投资回收 <b>{money(totals.transferIn)}</b></span>}
       {totals.transferOut>0&&<span>投资转出 <b>{money(totals.transferOut)}</b></span>}
     </div>}
@@ -182,7 +185,9 @@ export default function Transactions() {
       }}>确认删除</button>
     </>}>
       <p className="break-words">{fmtDate(pending.datetime)} · {pending.note||pending.payee||types[kind(pending)]} · {money(pending.amount)}</p>
-      <p className="text-sm text-sub mt-2">删除后无法撤销，余额和统计将随之更新。</p>
+      <p className="text-sm text-sub mt-2">{pending.is_balance_adjustment?
+        `删除这笔校准后，现金余额将${pending.type==='income'?'减少':'增加'} ${money(pending.amount)}，日常收支不变。`:
+        '删除后无法撤销，余额和统计将随之更新。'}</p>
     </Modal>}
   </div>
 }

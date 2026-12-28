@@ -26,7 +26,7 @@ export default function Settings(){
       <section>
         <h2>账本管理</h2>
         <Rows items={[
-          ['/settings/balance','资产与余额','wallet','期初现金'],
+          ['/settings/balance','余额校准','wallet','核对现金余额'],
           ['/settings/categories','分类管理','folder','收入与支出'],
           ['/liabilities','负债账户','card','还款记录'],
         ]}/>

@@ -63,7 +63,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
 
   // 历史上已有还款 / 投资转账交易：编辑时保留其标记，避免一保存就把旧账的口径改掉
   const [original]=useState(()=>transactions.find(t=>t.id===editId))
-  const special=!!(original?.is_repayment||original?.is_investment_transfer)
+  const special=!!(original?.is_repayment||original?.is_investment_transfer||original?.is_balance_adjustment)
   const stale=!!editId&&(!original||transactions.find(t=>t.id===editId)!==original)
 
   useEffect(() => {
@@ -185,7 +185,9 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
       </div>}
 
       {stale&&<p role="alert">记录已变化，请退出编辑后重新核对。</p>}
-      {special?<p className="text-sm">{original?.is_repayment?'还款':'投资划转'} · 保留原交易类型和账户</p>:<div className="seg-quiet">
+      {special?<p className="text-sm">{original?.is_balance_adjustment?
+        `余额校准 · 编辑${original.type==='income'?'调增':'调减'}差额，金额为正数`:
+        `${original?.is_repayment?'还款':'投资划转'} · 保留原交易类型和账户`}</p>:<div className="seg-quiet">
         {MODES.filter(m=>!editId||m.key!=='repayment').map((m) => (
           <button
             key={m.key}

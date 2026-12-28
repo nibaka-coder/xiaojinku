@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { Icon } from '@/components/Icon'
 import Modal from '@/components/Modal'
 import { fmtMoney } from '@/lib/money'
+import { isDailyExpense } from '@/lib/calc'
 
 function agoText(iso?: string | null): string {
   if (!iso) return '未知时间'
@@ -18,7 +19,7 @@ function agoText(iso?: string | null): string {
 function summarize(data: any) {
   const txns: any[] = data?.transactions ?? []
   const expense = txns
-    .filter((t) => t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer)
+    .filter(isDailyExpense)
     .reduce((s, t) => s + (t.amount || 0), 0)
   return {
     txnCount: txns.length,

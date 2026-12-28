@@ -421,8 +421,12 @@ export function isAmortized(t: Transaction): boolean {
 // ===== 实际收付口径（统计页主口径） =====
 // 支出按发生当期全额计入、不做分摊，与流水页统计条、现金余额、结余一致。
 // 分期摊销的成本口径由下面的 periodSummary / monthlySummary / trend 提供，在统计页单独展示。
-function isDailyExpense(t: Transaction): boolean {
-  return t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer
+export function isDailyExpense(t: Transaction): boolean {
+  return t.type === 'expense' && !t.is_repayment && !t.is_investment_transfer && !t.is_balance_adjustment
+}
+
+function isDailyIncome(t: Transaction): boolean {
+  return t.type === 'income' && !t.is_investment_transfer && !t.is_balance_adjustment
 }
 
 export function actualPeriodSummary(start: number, end: number, txns: Transaction[]): MonthlySummary {
@@ -431,8 +435,8 @@ export function actualPeriodSummary(start: number, end: number, txns: Transactio
   for (const t of txns) {
     const ts = new Date(t.datetime).getTime()
     if (ts < start || ts > end) continue
-    if (t.type === 'income') {
-      if (!t.is_investment_transfer) income += t.amount
+    if (isDailyIncome(t)) {
+      income += t.amount
     } else if (isDailyExpense(t)) {
       expense += t.amount
     }
@@ -456,10 +460,10 @@ export function periodSummary(start: number, end: number, txns: Transaction[]): 
   for (const t of txns) {
     const ts = new Date(t.datetime).getTime()
     if (t.type === 'income') {
-      if (!t.is_investment_transfer && ts >= start && ts <= end) income += t.amount
+      if (isDailyIncome(t) && ts >= start && ts <= end) income += t.amount
       continue
     }
-    if (t.is_repayment || t.is_investment_transfer) continue
+    if (!isDailyExpense(t)) continue
     // 摊销类支出：按区间内各月分摊额累加
     if (isAmortized(t)) {
       for (const m of monthsInRange(start, end)) expense += amortizedExpenseInMonth(t, m)
@@ -478,10 +482,10 @@ export function monthlySummary(ymStr: string, txns: Transaction[]): MonthlySumma
   for (const t of txns) {
     const ts = new Date(t.datetime).getTime()
     if (t.type === 'income') {
-      if (!t.is_investment_transfer && ts >= start && ts <= end) income += t.amount
+      if (isDailyIncome(t) && ts >= start && ts <= end) income += t.amount
       continue
     }
-    if (t.is_repayment || t.is_investment_transfer) continue
+    if (!isDailyExpense(t)) continue
     expense += amortizedExpenseInMonth(t, ymStr)
   }
   return { income, expense, net: income - expense }
@@ -499,7 +503,7 @@ export function categoryBreakdown(
 ): CategorySlice[] {
   const map = new Map<string, number>()
   for (const t of txns) {
-    if (t.type !== 'expense' || t.is_repayment || t.is_investment_transfer) continue
+    if (!isDailyExpense(t)) continue
     const amt = amortizedExpenseInMonth(t, ymStr)
     if (!amt) continue
     const cid = t.category_id ?? 'unknown'
@@ -532,7 +536,7 @@ export function categoryBreakdownRange(
   const map = new Map<string, number>()
   const covered = monthsInRange(start, end)
   for (const t of txns) {
-    if (t.type !== 'expense' || t.is_repayment || t.is_investment_transfer) continue
+    if (!isDailyExpense(t)) continue
     const amt = isAmortized(t)
       ? covered.reduce((s, m) => s + amortizedExpenseInMonth(t, m), 0)
       : (() => {
@@ -569,7 +573,7 @@ export function actualCategoryBreakdownRange(
 ): CategorySlice[] {
   const map = new Map<string, number>()
   for (const t of txns) {
-    if (t.type !== 'expense' || t.is_repayment || t.is_investment_transfer) continue
+    if (!isDailyExpense(t)) continue
     const ts = new Date(t.datetime).getTime()
     if (ts < start || ts > end) continue
     const cid = t.category_id ?? 'unknown'
@@ -641,7 +645,7 @@ export function topExpenses(
 ): Transaction[] {
   return txns
     .filter((t) => {
-      if (t.type !== 'expense' || t.is_repayment || t.is_investment_transfer) return false
+      if (!isDailyExpense(t)) return false
       const ts = new Date(t.datetime).getTime()
       return ts >= start && ts <= end
     })
