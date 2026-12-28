@@ -1,151 +1,59 @@
-import { useMemo } from 'react'
-import { Glyph } from '@/components/Icon'
-import { useNavigate } from 'react-router-dom'
+import { Link } from 'react-router-dom'
+import { Icon } from '@/components/Icon'
 import { useStore } from '@/store/useStore'
-import { cashBalance, creditLiability, liabilitiesTotal, netWorth } from '@/lib/calc'
-import { fmtMoney } from '@/lib/money'
-import type { ThemeMode } from '@/types'
+import { useSyncStore } from '@/store/useSyncStore'
 
-// 设置首页：只放分组入口，具体设置各自进子页，避免一屏塞满九个区块
-type Item = { to: string; label: string; hint: string; icon: string }
-
-function Group({ title, items }: { title: string; items: Item[] }) {
-  return (
-    <div>
-      <div className="text-xs text-faint px-1 mb-1.5">{title}</div>
-      <div className="card !p-0">
-        {items.map((it, i) => (
-          <div key={it.to} className={i < items.length - 1 ? 'border-b border-soft' : ''}>
-            <Row item={it} />
-          </div>
-        ))}
-      </div>
-    </div>
-  )
+type Item = [url:string,label:string,icon:string,hint?:string]
+function Rows({items}:{items:Item[]}) {
+  return <div className="prefs-list">{items.map(([url,label,icon,hint])=>
+    <Link key={url} to={url}>
+      <span className="prefs-icon"><Icon name={icon} size={18}/></span>
+      <span className="flex-1">{label}</span>
+      {hint&&<small>{hint}</small>}
+      <Icon name="chevron" size={16} className="text-sub"/>
+    </Link>)}</div>
 }
 
-function Row({ item }: { item: Item }) {
-  const navigate = useNavigate()
-  return (
-    <button
-      onClick={() => navigate(item.to)}
-      className="w-full flex items-center gap-3 px-4 py-3 text-left active:bg-[var(--card-2)]"
-    >
-      <span className="glyph-tile shrink-0">
-        <Glyph value={item.icon} size={16} />
-      </span>
-      <span className="flex-1 text-main text-sm">{item.label}</span>
-      <span className="text-xs text-faint truncate max-w-[45%]">{item.hint}</span>
-      <span className="text-faint text-sm shrink-0">›</span>
-    </button>
-  )
-}
-
-export default function Settings() {
-  const navigate = useNavigate()
-  const settings = useStore((s) => s.settings)
-  const transactions = useStore((s) => s.transactions)
-  const liabilities = useStore((s) => s.liabilities)
-
-  const nw = useMemo(
-    () => netWorth(transactions, liabilities, settings.cashOpening),
-    [transactions, liabilities, settings.cashOpening]
-  )
-  const cash = useMemo(
-    () => cashBalance(transactions, settings.cashOpening),
-    [transactions, settings.cashOpening]
-  )
-  const debt = useMemo(
-    () => creditLiability(transactions) + liabilitiesTotal(liabilities, transactions),
-    [transactions, liabilities]
-  )
-  const themeLabel: Record<ThemeMode, string> = {
-    light: '浅色',
-    dark: '深色',
-    system: '跟随系统',
-  }
-  const backupText = settings.lastBackupAt
-    ? `${settings.lastBackupAt.slice(0, 10)}（${Math.floor(
-        (Date.now() - new Date(settings.lastBackupAt).getTime()) / 86400000
-      )} 天前）`
-    : '从未备份'
-
-  const groups: { title: string; items: Item[] }[] = [
-    {
-      title: '数据与资产',
-      items: [
-        { to: '/settings/balance', label: '资产负债', hint: fmtMoney(nw, 'CNY'), icon: '💰' },
-        { to: '/settings/categories', label: '分类管理', hint: '收支分类', icon: '🗂' },
-        { to: '/settings/data', label: '数据备份与导入', hint: backupText, icon: '📦' },
-      ],
-    },
-    {
-      title: '偏好',
-      items: [
-        { to: '/settings/appearance', label: '外观', hint: themeLabel[settings.theme], icon: '🎨' },
-        {
-          to: '/settings/lock',
-          label: '应用锁',
-          hint: settings.appLockEnabled ? '已开启' : '未开启',
-          icon: '🔒',
-        },
-        {
-          to: '/settings/fx',
-          label: '汇率',
-          hint: `USD ${settings.fxRate.rate} · HKD ${settings.hkdRate.rate}`,
-          icon: '💱',
-        },
-        {
-          to: '/settings/invest',
-          label: '投资设置',
-          hint: (settings.costBasis ?? 'actual') === 'actual' ? '真实成本' : '摊薄成本',
-          icon: '📈',
-        },
-      ],
-    },
-    {
-      title: '同步',
-      items: [
-        {
-          to: '/settings/sync',
-          label: '云同步',
-          hint: settings.sync.enabled ? '已启用' : '未启用',
-          icon: '☁️',
-        },
-      ],
-    },
-  ]
-
-  return (
-    <div className="space-y-5">
-      <h1 className="text-lg font-semibold text-main hidden md:block">设置</h1>
-
-      {/* 净资产速览：最常用的一个数，点开进资产负债 */}
-      <button
-        className="card w-full text-left"
-        onClick={() => navigate('/settings/balance')}
-      >
-        <div className="text-xs text-sub">净资产</div>
-        <div className="text-2xl font-semibold text-main mt-0.5 tabular-nums">
-          {fmtMoney(nw, 'CNY')}
-        </div>
-        <div className="grid grid-cols-2 gap-x-4 mt-3 text-xs">
-          <div className="flex justify-between">
-            <span className="text-faint">现金</span>
-            <span className="text-sub">{fmtMoney(cash, 'CNY', { compact: true })}</span>
-          </div>
-          <div className="flex justify-between">
-            <span className="text-faint">总负债</span>
-            <span className="text-sub">{fmtMoney(debt, 'CNY', { compact: true })}</span>
-          </div>
-        </div>
-      </button>
-
-      {groups.map((g) => (
-        <Group key={g.title} title={g.title} items={g.items} />
-      ))}
-
-      <p className="text-center text-xs text-faint pt-1">小金库 · 本地数据 · 隐私优先</p>
+export default function Settings(){
+  const {theme,appLockEnabled,lastBackupAt,sync,costBasis}=useStore(s=>s.settings)
+  const {status,conflict,lastError}=useSyncStore()
+  const syncHint=!sync.enabled?'未开启':!sync.url?'待配置':conflict?'同步冲突':
+    status==='syncing'?'同步中':lastError?'同步异常':sync.lastSyncAt?'已开启':'待首次同步'
+  const themeName={light:'浅色',dark:'深色',system:'跟随系统'}[theme]
+  return <div className="prefs">
+    <h1 className="hidden md:block text-2xl font-semibold">设置</h1>
+    <div className="prefs-grid">
+      <section>
+        <h2>账本管理</h2>
+        <Rows items={[
+          ['/settings/balance','资产与余额','wallet','期初现金'],
+          ['/settings/categories','分类管理','folder','收入与支出'],
+          ['/liabilities','负债账户','card','还款记录'],
+        ]}/>
+      </section>
+      <section>
+        <h2>同步与备份</h2>
+        <Rows items={[
+          ['/settings/sync','云同步','cloud',syncHint],
+          ['/settings/data','备份与导入','box',lastBackupAt?`导出于 ${lastBackupAt.slice(0,10)}`:'尚未导出'],
+        ]}/>
+      </section>
+      <section>
+        <h2>外观与安全</h2>
+        <Rows items={[
+          ['/settings/appearance','外观与隐私','palette',themeName],
+          ['/settings/lock','应用锁','lock',appLockEnabled?'已开启':'未开启'],
+        ]}/>
+      </section>
+      <details className="prefs-legacy">
+        <summary>旧版投资</summary>
+        <Rows items={[
+          ['/invest/holdings','投资记录','chart','小金库旧账'],
+          ['/settings/invest','投资设置','gear',costBasis==='amortized'?'摊薄成本':'真实成本'],
+          ['/settings/fx','汇率','exchange','美元与港元'],
+        ]}/>
+        <p>此处保留小金库原有投资数据，与 Portfolio 独立。</p>
+      </details>
     </div>
-  )
+  </div>
 }

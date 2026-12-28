@@ -285,7 +285,7 @@ export const useStore = create<AppState>()(
       setTheme: (t) => set((s) => ({ settings: { ...s.settings, theme: t } })),
 
       setCashOpening: (n) =>
-        set((s) => ({ settings: { ...s.settings, cashOpening: n } })),
+        set((s) => ({ settings: { ...s.settings, cashOpening: n, isSeed:false } })),
 
 
       setCostBasis: (b) => set((s) => ({ settings: { ...s.settings, costBasis: b } })),
@@ -354,7 +354,10 @@ export const useStore = create<AppState>()(
         })),
 
       resetToSeed: () =>
-        set((s) => ({ ...getInitialState(), settings: { ...getInitialState().settings, sync: s.settings.sync } })),
+        set((s) => {
+          const seed=getInitialState()
+          return {...seed,settings:{...seed.settings,...deviceSettingsOf(s.settings)}}
+        }),
 
       // 清空全部数据，保留一个空账本（不重新生成示例数据）
       // 注意：保留分类——分类是账本结构而非记录，删掉会导致无法记账；

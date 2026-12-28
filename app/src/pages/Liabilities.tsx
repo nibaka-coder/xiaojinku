@@ -5,6 +5,7 @@ import { useStore } from '@/store/useStore'
 import { creditLiability, liabilitiesTotal, liabilityCurrentBalance } from '@/lib/calc'
 import { fmtDate, monthRange, ym } from '@/lib/date'
 import { fmtCNY } from '@/lib/money'
+import { hideSummary } from '@/lib/privacy'
 import Modal from '@/components/Modal'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import type { Liability, Transaction } from '@/types'
@@ -82,7 +83,7 @@ function Payments({rows,hidden}:{rows:Transaction[];hidden:boolean}){
 export default function Liabilities(){
   const liabilities=useStore(s=>s.liabilities)
   const transactions=useStore(s=>s.transactions)
-  const [hidden,hide]=useState(false)
+  const [hidden,hide]=useState(hideSummary)
   const [editor,edit]=useState<{loan?:Liability}>()
   const current=ym(new Date())
   const {loans,credit,total,byId,monthly,other}=useMemo(()=>{

@@ -5,10 +5,11 @@ import { actualMonthlySummary, cashBalance, creditLiability, liabilitiesTotal, n
 import { lastNMonths, monthLabel, monthRange, ym } from '@/lib/date'
 import { fmtCNY } from '@/lib/money'
 import { Glyph } from '@/components/Icon'
+import { hideSummary } from '@/lib/privacy'
 
 export default function Home(){
   const {transactions, liabilities, categories, settings} = useStore()
-  const [hidden, hide] = useState(false)
+  const [hidden, hide] = useState(hideSummary)
   const [count, range] = useState(6)
   const [selected, select] = useState('')
   const current = ym(new Date())

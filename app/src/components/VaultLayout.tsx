@@ -34,7 +34,6 @@ export default function VaultLayout() {
     <main className="vault-width">
       {investing && <div className="flex justify-around mb-4">{legacy.map(([path,label])=>
         <NavLink key={path} to={'/invest/'+path} className={({isActive})=>isActive?'font-bold text-accent':''}>{label}</NavLink>)}</div>}
-      {pathname==='/settings' && <Link className="card flex justify-between mb-4" to="/invest/holdings">旧版投资记录 <span>›</span></Link>}
       <Outlet/>
     </main>
   </>

@@ -78,6 +78,22 @@ try {
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
         await page.select('.ledger-period select','month')
       }
+      if(path==='/settings'){
+        await page.waitForSelector('.prefs')
+        assert(!await page.$eval('.prefs',e=>e.innerText.includes('¥')))
+        assert.equal(await page.$eval('.prefs-legacy',e=>e.open),false)
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/settings-${width}.png`})
+        await page.click('.prefs-legacy summary')
+        assert(await page.$('.prefs-legacy a[href="#/invest/holdings"]'))
+        for(const url of ['appearance','sync','balance','categories','lock','data']){
+          await page.$eval(`.prefs a[href="#/settings/${url}"]`,e=>e.click())
+          await page.waitForSelector('.prefs-sub',{timeout:2000})
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),`${url} overflow at ${width}`)
+          await page.click('.prefs-back')
+          await page.waitForSelector('.prefs',{timeout:2000})
+        }
+      }
       if(path==='/add'){
         await page.waitForSelector('.entry-sheet',{visible:true,timeout:2000})
         assert(await page.$eval('.entry-sheet',e=>e.scrollWidth<=e.clientWidth))
@@ -324,5 +340,85 @@ try {
   await page.waitForSelector('main input[inputmode=decimal]',{timeout:2500})
   assert.equal(await page.$('.entry-sheet'),null)
   console.log('PASS quick entry, discard, amount validation, repayment, persistence, return state and edit route')
+  const setting=async name=>{
+    await page.click('.vault-bar a[href="#/settings"]')
+    await page.waitForSelector('.prefs',{timeout:2500})
+    await clickVisible(`.prefs a[href="#/settings/${name}"]`)
+    await page.waitForSelector('.prefs-sub',{timeout:2500})
+  }
+  await setting('appearance')
+  await page.click('.prefs-themes button:nth-child(2)')
+  await page.waitForSelector('html.dark')
+  await page.click('.prefs-toggle')
+  await page.reload()
+  await page.waitForSelector('html.dark .prefs-toggle[aria-checked=true]',{timeout:3000})
+  await page.click('.prefs-themes button:first-child')
+  await page.click('.vault-bar nav a[href="#/"]')
+  await page.waitForSelector('.vault-home')
+  assert(!await page.$eval('.vault-home',e=>e.innerText.includes('¥')))
+  await page.click('.vault-bar nav a[href="#/liabilities"]')
+  await page.waitForSelector('.debt-page')
+  assert.equal(await debtTotal(),'••••')
+  await setting('appearance')
+  await page.click('.prefs-toggle')
+  await setting('balance')
+  const field='[aria-label="期初现金余额"]'
+  const replace=async value=>{
+    await page.$eval(field,e=>e.select())
+    await page.keyboard.type(value)
+  }
+  await replace('1.234')
+  assert(await page.$eval('.prefs-sub .btn-primary',b=>b.disabled))
+  await replace('500.25')
+  await page.click('.prefs-sub .btn-primary')
+  await page.click('.prefs-sub .fixed .btn-ghost')
+  await page.reload()
+  await page.waitForSelector(field,{timeout:3000})
+  assert.equal(await page.$eval(field,e=>e.value),'300000')
+  await replace('500.25')
+  await page.click('.prefs-sub .btn-primary')
+  await page.click('.prefs-sub .fixed .btn-primary')
+  await page.reload()
+  await page.waitForSelector(field,{timeout:3000})
+  assert.equal(await page.$eval(field,e=>e.value),'500.25')
+  await setting('data')
+  assert.equal(await page.$eval('.prefs-sub details',e=>e.open),false)
+  const importFile=async invalid=>{
+    await page.evaluate(async invalid=>{
+      const db=await new Promise(resolve=>{const r=indexedDB.open('keyval-store');r.onsuccess=()=>resolve(r.result)})
+      const r=db.transaction('keyval').objectStore('keyval').get('xiaojinku-store')
+      const s=await new Promise(resolve=>{r.onsuccess=()=>resolve(JSON.parse(r.result).state)})
+      const file={app:'xiaojinku',version:3,exported_at:new Date().toISOString(),
+        settings:{cashOpening:999,fxRate:s.settings.fxRate,hkdRate:s.settings.hkdRate,defaultCurrency:'CNY',currencySymbolCNY:'¥',currencySymbolUSD:'$'},
+        categories:s.categories,transactions:s.transactions,liabilities:s.liabilities,securities:[],investTxns:[]}
+      if(invalid)delete file.transactions
+      const files=new DataTransfer()
+      files.items.add(new File([JSON.stringify(file)],'fixture.json',{type:'application/json'}))
+      const input=document.querySelector('input[type=file]')
+      input.files=files.files
+      input.dispatchEvent(new Event('change',{bubbles:true}))
+    },invalid)
+  }
+  await importFile(true)
+  await page.waitForFunction(()=>document.body.innerText.includes('未导入'),{timeout:2500})
+  assert.equal(await page.$('.prefs-sub .btn-danger'),null)
+  await importFile(false)
+  await page.waitForSelector('.prefs-sub .btn-danger',{timeout:2500})
+  await page.click('.prefs-sub .btn-ghost')
+  await setting('balance')
+  assert.equal(await page.$eval(field,e=>e.value),'500.25')
+  await setting('data')
+  await importFile(false)
+  await page.waitForSelector('.prefs-sub .btn-danger',{timeout:2500})
+  await page.click('.prefs-sub .btn-danger')
+  await setting('balance')
+  assert.equal(await page.$eval(field,e=>e.value),'999')
+  await setting('sync')
+  assert.equal(await page.$eval('.prefs-sub details',e=>e.open),false)
+  await page.click('.prefs-sub [role=switch]')
+  await setting('data')
+  assert(await page.$eval('input[type=file]',e=>e.disabled))
+  assert(await page.$$eval('.prefs-sub details button',els=>els.every(e=>e.disabled)))
+  console.log('PASS settings routes, theme, device masking, balance confirmation, import preview/cancel/restore and sync guard')
   assert.deepEqual(errors,[])
 } finally {await browser.close()}

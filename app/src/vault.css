@@ -18,6 +18,39 @@ main.vault-width {padding-block:28px 60px}
 .vault-row+.vault-row {border-top:1px solid var(--border)}
 .vault-row>span {padding:10px;color:var(--accent-strong);background:var(--accent-soft);border-radius:12px}
 .vault-row b {max-width:48%}
+.prefs,.prefs-sub {max-width:920px;margin:auto;overflow-wrap:anywhere}
+.prefs-sub {max-width:680px}
+.prefs-grid {display:grid;gap:20px;grid-template-columns:minmax(0,1fr);align-items:start}
+.prefs h2,.prefs-legacy summary {font-size:13px;color:var(--text-sub);margin:0 4px 8px}
+.prefs-list,.prefs-sub .card {background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:0 2px 5px #17212e03}
+.prefs-list {padding:0 16px}
+.prefs-list a {display:flex;align-items:center;gap:10px;min-height:60px;padding:9px 0;font-size:15px}
+.prefs-list a+a {border-top:1px solid var(--border)}
+.prefs-list a:hover,.prefs-list a:active {color:var(--accent-strong)}
+.prefs-list small,.prefs-legacy p {color:var(--text-sub);font-size:12px;text-align:right;max-width:42%}
+.prefs-icon,.prefs-back {display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--accent-soft);color:var(--accent-strong)}
+.prefs-back {background:var(--card);border:1px solid var(--border);width:38px;height:38px}
+.prefs-legacy summary {cursor:pointer;padding-block:6px}
+.prefs-legacy p {max-width:none;text-align:left;margin:10px 4px}
+.prefs-sub h2 {font-weight:600}
+.prefs-sub :is(.btn-ghost,.btn-primary,.btn-outline,.btn-danger) {display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:9px 12px;border-radius:12px;font-size:14px}
+.prefs-sub [aria-disabled=true] {opacity:.5;cursor:default}
+.prefs-sub .input {min-width:0;font-size:16px}
+.prefs-sub :is(input,button,summary,a) {scroll-margin-block:95px 110px}
+.prefs-themes {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.prefs-themes button {display:flex;flex-direction:column;justify-content:center;align-items:center;gap:8px;height:76px;font-size:13px;border-radius:13px;background:var(--card-2);color:var(--text-sub)}
+.prefs-themes button[aria-pressed=true] {color:var(--accent-strong);background:var(--accent-soft);outline:1px solid var(--accent)}
+.prefs-toggle {display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;font-size:14px;min-height:40px}
+.prefs-toggle span {background:#8995a0;border-radius:24px;width:44px;padding:3px;flex:none}
+.prefs-toggle span:after {content:'';display:block;background:white;width:20px;height:20px;border-radius:50%}
+.prefs-toggle[aria-checked=true] span {background:#059669}
+.prefs-toggle[aria-checked=true] span:after {margin-left:auto}
+@media(min-width:768px){
+  .prefs-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:24px;margin-top:24px}
+  .prefs-list {padding:0 20px}
+  .prefs-list a {min-height:66px}
+  .prefs-sub .card {padding:24px}
+}
 .debt-page {max-width:960px;margin:auto;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .debt-page .card {padding:20px;border-radius:18px;box-shadow:0 2px 5px #17212e03}
 .debt-line,.debt-total button,.loan-title,.debt-add,.loan-history div,.loan-actions,.loan-actions a {display:flex;align-items:center;gap:10px}
