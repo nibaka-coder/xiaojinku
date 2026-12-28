@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import QuickEntry from './components/QuickEntry'
 import { useStore } from './store/useStore'
 import { useSyncStore, startSyncWatcher } from './store/useSyncStore'
 import Layout from './components/VaultLayout'
@@ -45,6 +46,10 @@ function useTheme() {
 }
 
 export default function App() {
+  const location=useLocation()
+  const navigate=useNavigate()
+  const quick=location.pathname==='/add' && !new URLSearchParams(location.search).get('edit')
+  const background=quick && location.state?.from
   const [hydrated, setHydrated] = useState(() => useStore.persist.hasHydrated())
   const appLockEnabled = useStore((s) => s.settings.appLockEnabled)
   const [locked, setLocked] = useState(appLockEnabled)
@@ -91,7 +96,7 @@ export default function App() {
           </div>
         </div>
       )}
-      <Routes>
+      <Routes location={quick ? background || '/' : location}>
         <Route element={<Layout />}>
           <Route path="/" element={<Home />} />
           <Route path="/add" element={<AddTransaction />} />
@@ -116,6 +121,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/add" replace />} />
         </Route>
       </Routes>
+      {quick && <QuickEntry onClose={()=>background ? navigate(-1) : navigate('/',{replace:true})}/>}
       <SyncConflictDialog
         open={!!conflict}
         remote={conflict?.state}

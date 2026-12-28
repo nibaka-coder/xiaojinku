@@ -9,7 +9,8 @@ const tabs = [
 const legacy = [['holdings','持仓'],['trades','记录'],['add','交易'],['dividends','分红']]
 
 export default function VaultLayout() {
-  const {pathname} = useLocation()
+  const location = useLocation()
+  const {pathname} = location
   const investing = pathname.startsWith('/invest/')
   const title = pathname==='/' ? '小金库' : investing ? '投资' :
     tabs.find(([url])=>url===pathname)?.[1] ?? '设置'
@@ -23,7 +24,8 @@ export default function VaultLayout() {
         </div>
         <strong className="md:hidden absolute left-1/2 -translate-x-1/2">{title}</strong>
         <nav aria-label="主导航">{tabs.map(([url,label,icon])=>
-          <NavLink key={url} to={url} end aria-label={label}>
+          <NavLink key={url} to={url} end aria-label={label}
+            state={url==='/add'?{from:{pathname,search:location.search,hash:location.hash}}:undefined}>
             <Icon name={icon} size={21}/><span>{label}</span>
           </NavLink>)}</nav>
         <Link to="/settings" aria-label="设置" className="p-2"><Icon name="gear" size={21}/></Link>

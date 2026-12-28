@@ -18,6 +18,41 @@ main.vault-width {padding-block:28px 60px}
 .vault-row+.vault-row {border-top:1px solid var(--border)}
 .vault-row>span {padding:10px;color:var(--accent-strong);background:var(--accent-soft);border-radius:12px}
 .vault-row b {max-width:48%}
+.entry-shade {position:fixed;inset:0;z-index:45;display:flex;align-items:flex-end;justify-content:center;background:#111c2d4d;backdrop-filter:blur(5px)}
+.entry-sheet {position:relative;width:min(100%,480px);max-height:96%;overflow:auto;overscroll-behavior:contain;background:var(--card);border-radius:24px 24px 0 0;box-shadow:0 12px 50px #14203620;padding:0 20px;scroll-padding-block:16px 90px}
+.entry-sheet::before {content:"";display:block;margin:10px auto 17px;width:42px;height:4px;border-radius:5px;background:var(--border-strong)}
+.entry-close {position:absolute;top:24px;right:12px;width:42px;height:42px;display:grid;place-items:center;color:var(--text-sub)}
+.entry-sheet .seg-quiet {width:calc(100% - 38px);padding:3px;background:var(--card-2);border-radius:12px}
+.entry-sheet .seg-quiet-item {padding:7px 0;border-radius:9px;font-size:14px}
+.entry-sheet .seg-quiet-item-active {background:var(--card);box-shadow:0 1px 5px #1520301a}
+.entry-sheet .seg-quiet-item-active::after {display:none}
+.entry-amount {padding:16px 0;border-bottom:1px solid var(--border)}
+.entry-amount input {font-size:34px;line-height:1.3;text-align:right;caret-color:var(--accent)}
+.entry-sheet .entry-cats button {min-width:0;display:flex;flex-direction:column;align-items:center;gap:5px;color:var(--text-sub);border:0;padding:4px 0;font-size:12px;background:transparent}
+.entry-cats button span:last-child {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.entry-sheet .entry-cats button span:first-child {display:grid;place-items:center;width:44px;height:44px;background:var(--card-2);border-radius:14px}
+.entry-sheet .entry-cats button[aria-pressed=true] {color:var(--accent-strong);font-weight:600}
+.entry-sheet .entry-cats button[aria-pressed=true] span:first-child {background:#059669;color:white}
+.entry-fields label,.entry-merchant {display:flex;align-items:center;gap:10px;font-size:14px;min-height:46px;border-top:1px solid var(--border)}
+.entry-fields input,.entry-fields span,.entry-merchant input {background:transparent;color:var(--text-sub);text-align:right;margin-left:auto;min-width:0;max-width:62%}
+.entry-fields input,.entry-merchant input {font-size:16px}
+.entry-options {border-top:1px solid var(--border);font-size:13px;color:var(--text-sub)}
+.entry-sheet .entry-options {margin-top:0}
+.entry-options summary {cursor:pointer;padding-block:12px}
+.entry-options input {min-width:0}
+.entry-save {position:sticky;bottom:0;background:var(--card);padding:10px 0 calc(16px + env(safe-area-inset-bottom))}
+.entry-sheet .entry-save {margin-top:0}
+.entry-save .btn-primary {background:#047e5c;color:white;border-radius:13px;font-weight:600}
+.entry-sheet .btn-ghost,.entry-sheet .btn-primary {border-radius:12px;padding:10px 14px}
+.entry-sheet :is(button,input,summary) {scroll-margin-block:5px}
+@media(max-height:480px){
+  .entry-sheet {max-height:100%}
+  .entry-save {padding-block:6px}
+}
+@media(min-width:768px){
+  .entry-shade {align-items:center}
+  .entry-sheet {border-radius:24px;padding-inline:26px}
+}
 .vault-stats {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .vault-stats h2 {font-weight:600;scroll-margin-top:calc(155px + env(safe-area-inset-top))}
 .stats-controls {position:sticky;top:calc(54px + env(safe-area-inset-top));z-index:15;background:var(--bg);padding-block:6px}
