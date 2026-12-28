@@ -4,23 +4,8 @@ import Modal from '@/components/Modal'
 import ConfirmDialog from '@/components/ConfirmDialog'
 import SubPage from './SubPage'
 import { useSyncStore } from '@/store/useSyncStore'
-import { EXPORT_FORMAT_VERSION, type ExportData } from '@/types'
-
-function checkBackup(d:ExportData){
-  if(d?.app!=='xiaojinku'||d.version!==EXPORT_FORMAT_VERSION||!Number.isFinite(Date.parse(d.exported_at))
-    ||!Number.isFinite(d.settings?.cashOpening)||!Number.isFinite(d.settings?.fxRate?.rate)
-    ||!Number.isFinite(d.settings?.hkdRate?.rate))return false
-  for(const rows of [d.transactions,d.categories,d.liabilities,d.securities,d.investTxns]){
-    if(!Array.isArray(rows)||rows.some(r=>typeof r?.id!=='string'||!r.id)
-      ||new Set(rows.map(r=>r.id)).size!==rows.length)return false
-  }
-  return d.transactions.every(t=>Number.isFinite(t.amount)&&Number.isFinite(Date.parse(t.datetime))
-    &&['income','expense'].includes(t.type)&&['cash','credit'].includes(t.fund_source))
-    &&d.categories.every(c=>typeof c.name==='string'&&typeof c.icon==='string'&&['income','expense'].includes(c.type))
-    &&d.liabilities.every(l=>typeof l.name==='string'&&Number.isFinite(l.balance)&&['loan','credit'].includes(l.kind))
-    &&d.securities.every(s=>typeof s.name==='string'&&typeof s.code==='string')
-    &&d.investTxns.every(t=>Number.isFinite(t.shares)&&Number.isFinite(t.price)&&Number.isFinite(Date.parse(t.datetime)))
-}
+import type { ExportData } from '@/types'
+import { checkBackup } from '@/lib/ledger'
 
 function canReplace(){
   const {status,conflict}=useSyncStore.getState()

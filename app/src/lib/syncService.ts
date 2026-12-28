@@ -1,120 +1,77 @@
-import type { ExportData } from '@/types'
-import { toTransferPayload } from '@/lib/ledger'
+import type { ExportData, SyncConfig } from '@/types'
+import { checkBackup, toTransferPayload } from './ledger'
+import { canSync } from '@/sessionGate'
 
-// 云同步客户端（自建服务器）
-// 契约与 deploy/api.php 一致：整份数据 JSON + 版本号，冲突时服务端返回 409。
-// 设计原则：本地优先（离线可用），同步失败不影响记账；冲突绝不静默覆盖。
+export type Head={version:number;ledgerId:string;revision:string;updatedAt?:string}
+export type RemoteState=Head & {data:ExportData|null}
+export type HistoryRow=Pick<Head,'version'|'revision'|'updatedAt'> & {count:number}
+const validId=(s:unknown)=>typeof s==='string'&&/^[0-9a-f]{64}$/.test(s)
 
-export interface RemoteState {
-  version: number
-  updatedAt?: string | null
-  data: ExportData | null
+// 时间戳不是账本内容；数组顺序（含同一时刻的交易与批次）必须参与对比。
+export async function digest(data:ExportData){
+  const {exported_at,...content}=toTransferPayload(data)
+  const json=JSON.stringify(content,(_,v)=>v&&typeof v==='object'&&!Array.isArray(v)
+    ?Object.fromEntries(Object.keys(v).sort().map(k=>[k,v[k]])):v)
+  const bytes=new TextEncoder().encode(json)
+  const hash=await crypto.subtle.digest('SHA-256',bytes)
+  return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('')
 }
 
-export type PullResult =
-  | { kind: 'empty' }
-  | { kind: 'up-to-date'; version: number }
-  | { kind: 'remote-newer'; state: RemoteState }
-  | { kind: 'error'; message: string }
-
-export type PushResult =
-  | { kind: 'ok'; version: number; updatedAt?: string }
-  | { kind: 'conflict'; state: RemoteState }
-  | { kind: 'error'; message: string }
-
-export interface SyncConfigInput {
-  url: string
-  token: string
-  version: number
-}
-
-function endpoint(url: string): string {
-  return url.trim()
-}
-
-async function request(
-  url: string,
-  token: string,
-  init: RequestInit,
-  ms = 8000
-): Promise<Response> {
-  const ctrl = new AbortController()
-  const timer = setTimeout(() => ctrl.abort(), ms)
-  try {
-    return await fetch(url, {
-      ...init,
-      signal: ctrl.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Sync-Token': token,
-        ...(init.headers || {}),
-      },
+async function request(cfg:SyncConfig,history?:string,body?:unknown){
+  if(!canSync())throw Error('请先完成登录验证')
+  const url=new URL(cfg.url,location.href)
+  if(url.protocol!=='https:'&&url.origin!==location.origin)throw Error('远程同步需要 HTTPS')
+  url.searchParams.set('protocol','3')
+  if(history)url.searchParams.set('history',history)
+  else url.searchParams.delete('history')
+  const controller=new AbortController()
+  const abort=()=>controller.abort()
+  const timer=setTimeout(abort,10000)
+  window.addEventListener('xjk:locked',abort)
+  try{
+    const response=await fetch(url,{
+      cache:'no-store',redirect:'error',signal:controller.signal,
+      headers:{'Content-Type':'application/json','X-Sync-Token':cfg.token},
+      method:body?'POST':'GET',body:body?JSON.stringify(body):undefined,
     })
-  } finally {
+    if(response.status===409)throw Error('云端已变化，未覆盖。请重新核对版本。')
+    if(!response.ok)throw Error(`同步接口返回 ${response.status}`)
+    const result=await response.json()
+    if(result?.protocol!==3||result.ok!==true)throw Error('需要新版小金库同步接口')
+    return result
+  }catch(e){
+    if(e instanceof TypeError||e instanceof SyntaxError||controller.signal.aborted)throw Error('连接中断或响应无效')
+    throw e
+  }finally{
     clearTimeout(timer)
+    window.removeEventListener('xjk:locked',abort)
   }
 }
 
-// 拉取服务器数据
-export async function pull(cfg: SyncConfigInput): Promise<PullResult> {
-  const url = endpoint(cfg.url)
-  if (!url) return { kind: 'error', message: '未配置同步地址' }
-  try {
-    const res = await request(url, cfg.token, { method: 'GET' }, 8000)
-    if (!res.ok) {
-      return { kind: 'error', message: res.status === 401 ? '令牌不正确' : `服务器返回 ${res.status}` }
-    }
-    const j = await res.json()
-    const version = Number(j?.version ?? 0)
-    if (!j?.data) return { kind: 'empty' }
-    // 服务器版本不比本地已同步版本新 → 本地更新或持平，不覆盖本地
-    if (version <= cfg.version) return { kind: 'up-to-date', version }
-    return { kind: 'remote-newer', state: { version, updatedAt: j.updatedAt ?? null, data: j.data } }
-  } catch (e: any) {
-    if (e?.name === 'AbortError') return { kind: 'error', message: '连接超时' }
-    return { kind: 'error', message: '无法连接服务器' }
-  }
+function checkHead(s:Head){
+  if(!Number.isSafeInteger(s.version)||s.version<1||!validId(s.ledgerId)||!validId(s.revision))
+    throw Error('云端版本信息无效')
 }
-
-// 推送本地数据；force=true 时强制覆盖服务器版本
-export async function push(
-  cfg: SyncConfigInput,
-  data: ExportData,
-  force = false
-): Promise<PushResult> {
-  const url = endpoint(cfg.url)
-  if (!url) return { kind: 'error', message: '未配置同步地址' }
-  try {
-    // 发送前最后一道闸：清洗并断言载荷不含设备本地配置（token / pinHash / 锁 / 主题）。
-    // 命中异常直接抛错中止上传 —— 宁可同步失败，也不能把凭据送出去。
-    const payload = toTransferPayload(data)
-    const res = await request(
-      url,
-      cfg.token,
-      {
-        method: 'POST',
-        body: JSON.stringify({ baseVersion: cfg.version, data: payload, force }),
-      },
-      10000
-    )
-    if (res.status === 409) {
-      const j = await res.json().catch(() => null)
-      return {
-        kind: 'conflict',
-        state: {
-          version: Number(j?.version ?? 0),
-          updatedAt: j?.updatedAt ?? null,
-          data: j?.data ?? null,
-        },
-      }
-    }
-    if (!res.ok) {
-      return { kind: 'error', message: res.status === 401 ? '令牌不正确' : `服务器返回 ${res.status}` }
-    }
-    const j = await res.json()
-    return { kind: 'ok', version: Number(j?.version ?? cfg.version + 1), updatedAt: j?.updatedAt }
-  } catch (e: any) {
-    if (e?.name === 'AbortError') return { kind: 'error', message: '连接超时' }
-    return { kind: 'error', message: '无法连接服务器' }
-  }
+export async function pull(cfg:SyncConfig,history?:string):Promise<RemoteState>{
+  const s=await request(cfg,history)
+  if(!history&&s.version===0&&s.data===null&&s.revision===''&&s.ledgerId==='')return s
+  checkHead(s)
+  if(!checkBackup(s.data)||history&&s.revision!==history)throw Error('云端账本格式不完整，已停止同步')
+  return {...s,data:toTransferPayload(s.data)}
+}
+export async function push(cfg:SyncConfig,base:Head,data:ExportData):Promise<Head>{
+  if(!checkBackup(data))throw Error('本机账本格式不完整，已停止上传')
+  const next=await request(cfg,undefined,{
+    baseVersion:base.version,baseRevision:base.revision,data:toTransferPayload(data),
+  })
+  checkHead(next)
+  if(next.version!==base.version+1||base.ledgerId&&next.ledgerId!==base.ledgerId)throw Error('云端写入结果待核对')
+  return next
+}
+export async function listHistory(cfg:SyncConfig):Promise<HistoryRow[]>{
+  const result=await request(cfg,'list')
+  if(result.ledgerId!==cfg.baseline?.ledgerId||!Array.isArray(result.history)
+    ||!result.history.every((h:HistoryRow)=>validId(h.revision)&&Number.isSafeInteger(h.version)&&Number.isSafeInteger(h.count)))
+    throw Error('历史版本信息无效')
+  return result.history
 }

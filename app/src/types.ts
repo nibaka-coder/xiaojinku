@@ -72,6 +72,7 @@ export interface SyncConfig {
   token: string // 自设的访问令牌
   version: number // 已同步到的服务器版本号（冲突检测基准）
   lastSyncAt?: string // 最近一次成功同步时间 ISO
+  baseline?: {ledgerId:string;revision:string;digest:string}
 }
 
 export interface Settings {

@@ -68,12 +68,13 @@ export default function App() {
     return unsub
   }, [])
 
-  // 数据就绪后启动同步：先拉一次（新设备自动取回数据），并监听改动自动推送
+  // 本机账本加载且通过应用锁后才启动同步。
   useEffect(() => {
     if (!hydrated||locked) return
-    startSyncWatcher()
+    const stop=startSyncWatcher()
     const sync = useStore.getState().settings.sync
     if (sync.enabled && sync.url) useSyncStore.getState().syncNow()
+    return stop
   }, [hydrated,locked])
 
   if (!hydrated) return <LoadingScreen />

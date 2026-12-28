@@ -3,6 +3,7 @@ import { Icon } from '@/components/Icon'
 import Modal from '@/components/Modal'
 import { fmtMoney } from '@/lib/money'
 import { isDailyExpense } from '@/lib/calc'
+import { useStore } from '@/store/useStore'
 
 function agoText(iso?: string | null): string {
   if (!iso) return '未知时间'
@@ -45,16 +46,18 @@ export default function SyncConflictDialog({
   onCancel: () => void
 }) {
   const info = useMemo(() => summarize(remote?.data), [remote])
+  const local=useStore(s=>s.transactions.length)
+  const example=useStore(s=>s.settings.isSeed===true)
   const remoteAt = remote?.updatedAt
   return (
-    <Modal open={open} title="数据冲突" onClose={onCancel}>
+    <Modal open={open} title="核对账本版本" onClose={onCancel}>
       <div className="space-y-3">
         <p className="text-sm text-sub">
-          服务器上的数据比你这台设备已同步的版本更新。为避免丢失记录，请选择一个版本保留：
+          {remote?.data?'请选择保留哪份完整账本。两端记录不会自动合并。':'云端暂无账本。请确认是否将本机账本上传。'}
         </p>
         <div className="grid grid-cols-2 gap-2">
           <div className="card-2 p-3">
-            <div className="text-xs text-faint">服务器版本</div>
+            <div className="text-xs text-faint">云端版本 {remote?.version}</div>
             <div className="text-sm font-medium text-main">
               {info.txnCount} 笔流水 · {info.secCount} 只证券
             </div>
@@ -64,8 +67,7 @@ export default function SyncConflictDialog({
           </div>
           <div className="card-2 p-3">
             <div className="text-xs text-faint">本设备版本</div>
-            <div className="text-sm font-medium text-main">当前正在使用的账本</div>
-            <div className="text-xs text-faint">你刚才在这台设备上的改动</div>
+            <div className="text-sm font-medium text-main">{example?'示例账本 · ':''}{local} 笔流水</div>
           </div>
         </div>
         <div className="text-xs" style={{ color: 'var(--danger-text)' }}>
@@ -76,11 +78,11 @@ export default function SyncConflictDialog({
         <button className="btn-ghost flex-1" onClick={onCancel} disabled={busy}>
           稍后处理
         </button>
-        <button className="btn-danger flex-1" onClick={onUseRemote} disabled={busy}>
-          用服务器的
+        <button className="btn-danger flex-1" onClick={onUseRemote} disabled={busy||!remote?.data}>
+          采用云端
         </button>
-        <button className="btn-primary flex-1" onClick={onUseLocal} disabled={busy}>
-          保留我的
+        <button className="btn-primary flex-1" onClick={onUseLocal} disabled={busy||!!remote?.data&&example}>
+          上传本机
         </button>
       </div>
     </Modal>

@@ -3,8 +3,8 @@
  * 小金库 · 自建服务器同步接口（单文件，无需数据库）
  *
  * 接口约定：
- *   GET  /api.php                 → 拉取服务器上的数据
- *   POST /api.php                 → 推送本机数据到服务器
+ *   GET  /api.php?protocol=3      → 拉取当前版本；history=list 或 history=版本指纹查询历史
+ *   POST /api.php?protocol=3      → 同时核对 baseVersion、baseRevision，拒绝强制覆盖
  *   OPTIONS /api.php              → CORS 预检
  *
  * 请求/响应均为 JSON。鉴权使用请求头 X-Sync-Token（不再接受 URL 查询参数传递令牌，
@@ -22,9 +22,17 @@
 // ===== 配置 =====
 // 数据存放目录：**务必**放在 Web 根目录之外，防止被直接下载。
 // 若无法放到站点外，则依赖同目录的 .htaccess 禁止直接访问 .json。
-const DATA_DIR = __DIR__ . '/data';
+// 部署前显式指定原有站外数据目录。未配置时拒绝启动，避免在站点下创建空账本。
+$configured = getenv('XJK_DATA_DIR');
+$dir = $configured ? realpath($configured) : false;
+$web = realpath($_SERVER['DOCUMENT_ROOT'] ?? '');
+if (!$dir || !$web || !is_dir($dir) || str_starts_with($dir.DIRECTORY_SEPARATOR,$web.DIRECTORY_SEPARATOR)) {
+    http_response_code(503);
+    exit;
+}
+define('DATA_DIR',$dir);
 const DATA_FILE = DATA_DIR . '/xiaojinku.json';
-// 每日保留一份历史快照，最多保留 30 份（误操作可回滚）
+// 每次覆盖前保留旧版本，每个账本最近 30 份，不动旧版每日快照。
 const HISTORY_DIR = DATA_DIR . '/history';
 const HISTORY_KEEP = 30;
 
@@ -67,6 +75,8 @@ function sendCors() {
     header('Access-Control-Max-Age: 86400');
 }
 function sendJson($obj, $code = 200) {
+    header('Cache-Control: no-store');
+    $obj['protocol'] = 3;
     http_response_code($code);
     header('Content-Type: application/json; charset=utf-8');
     echo json_encode($obj, JSON_UNESCAPED_UNICODE);
@@ -97,6 +107,10 @@ if ($expected === '' || $got === '' || !hash_equals($expected, $got)) {
 }
 
 // ===== 数据读写 =====
+if (($_GET['protocol'] ?? '') !== '3') {
+    sendJson(['ok'=>false,'error'=>'upgrade required'], 426);
+}
+umask(0077);
 function ensureDirs() {
     if (!is_dir(DATA_DIR)) {
         @mkdir(DATA_DIR, 0700, true);
@@ -116,20 +130,37 @@ function ensureDirs() {
  * 不再把损坏文件当作空账本（那样会让版本号回退、冲突检测失效）。
  *   state: 'empty' | 'ok' | 'corrupt'
  */
-function readState() {
-    if (!is_file(DATA_FILE)) {
-        return ['state' => 'empty', 'version' => 0, 'updatedAt' => null, 'data' => null];
+function validLedger($d) {
+    if (($d['app'] ?? '') !== 'xiaojinku' || ($d['version'] ?? null) !== 3
+        || !is_array($d['settings'] ?? null) || !is_numeric($d['settings']['cashOpening'] ?? null)) return false;
+    foreach (['transactions','categories','liabilities','securities','investTxns'] as $key) {
+        if (!is_array($d[$key] ?? null) || !array_is_list($d[$key])) return false;
+        $ids = [];
+        foreach ($d[$key] as $row) {
+            $id = $row['id'] ?? null;
+            if (!is_string($id) || $id === '' || isset($ids[$id])) return false;
+            $ids[$id] = true;
+        }
     }
-    $raw = @file_get_contents(DATA_FILE);
+    return true;
+}
+function readState($file = DATA_FILE) {
+    if (!is_file($file)) {
+        return ['state' => 'empty', 'version' => 0, 'revision'=>'', 'ledgerId'=>'', 'updatedAt' => null, 'data' => null];
+    }
+    $raw = @file_get_contents($file);
     if ($raw === false) {
         return ['state' => 'corrupt', 'version' => 0, 'updatedAt' => null, 'data' => null];
     }
     $j = json_decode($raw, true);
-    if (!is_array($j)) {
+    if (!is_int($j['version']??null) || $j['version']<1 || !validLedger($j['data']??null)
+        || (isset($j['ledgerId']) && (!is_string($j['ledgerId']) || !preg_match('/^[a-f0-9]{64}$/D',$j['ledgerId'])))) {
         return ['state' => 'corrupt', 'version' => 0, 'updatedAt' => null, 'data' => null];
     }
     return [
         'state' => 'ok',
+        'revision'=>hash('sha256',$raw),
+        'ledgerId'=>$j['ledgerId']??hash('sha256','legacy:'.$raw),
         'version' => intval($j['version'] ?? 0),
         'updatedAt' => $j['updatedAt'] ?? null,
         'data' => $j['data'] ?? null,
@@ -157,8 +188,9 @@ function stripDeviceSettings($data) {
 function writeState($state) {
     ensureDirs();
     $tmp = DATA_FILE . '.tmp.' . getmypid() . '.' . bin2hex(random_bytes(4));
-    $ok = @file_put_contents($tmp, json_encode($state, JSON_UNESCAPED_UNICODE), LOCK_EX);
-    if ($ok === false) {
+    $json = json_encode($state, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+    $ok = @file_put_contents($tmp, $json, LOCK_EX);
+    if ($ok !== strlen($json)) {
         @unlink($tmp);
         return false;
     }
@@ -198,32 +230,23 @@ function withLock($fn, $exclusive = true) {
     return $result;
 }
 
-function rotateHistory() {
-    if (!is_file(DATA_FILE)) {
-        return;
-    }
-    $name = 'snapshot-' . date('Y-m-d') . '.json';
-    $target = HISTORY_DIR . '/' . $name;
+function revisions($id) {
+    if (!preg_match('/^[a-f0-9]{64}$/D',$id)) return [];
+    $files = glob(HISTORY_DIR.'/v3-'.$id.'-*.json') ?: [];
+    rsort($files);
+    return $files;
+}
+function archiveCurrent($s) {
+    if (!$s['version']) return;
+    $target=sprintf('%s/v3-%s-%020d-%s.json',HISTORY_DIR,$s['ledgerId'],$s['version'],$s['revision']);
     if (!is_file($target)) {
-        @copy(DATA_FILE, $target);
-    }
-    $files = @glob(HISTORY_DIR . '/snapshot-*.json');
-    if (is_array($files) && count($files) > HISTORY_KEEP) {
-        sort($files);
-        $extra = array_slice($files, 0, count($files) - HISTORY_KEEP);
-        foreach ($extra as $f) {
-            @unlink($f);
+        $tmp=$target.'.tmp';
+        if (!copy(DATA_FILE,$tmp) || hash_file('sha256',$tmp)!==$s['revision'] || !rename($tmp,$target)) {
+            @unlink($tmp);
+            throw new RuntimeException('archive failed');
         }
     }
-}
-
-/** 数据文件损坏时先隔离留证，再由调用方决定是否重建 */
-function quarantineCorrupt() {
-    if (!is_file(DATA_FILE)) {
-        return;
-    }
-    $target = DATA_DIR . '/corrupt-' . date('Ymd-His') . '.json';
-    @rename(DATA_FILE, $target);
+    if (hash_file('sha256',$target)!==$s['revision']) throw new RuntimeException('archive invalid');
 }
 
 // ===== GET：拉取 =====
@@ -233,10 +256,28 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
         if ($s['state'] === 'corrupt') {
             return [['ok' => false, 'error' => 'data file corrupt'], 500];
         }
+        if (isset($_GET['history'])) {
+            $history=[];
+            foreach (array_slice(revisions($s['ledgerId']),0,20) as $path) {
+                if (is_link($path)) continue;
+                $old=readState($path);
+                if ($old['state']!=='ok'||$old['ledgerId']!==$s['ledgerId']||$old['version']>=$s['version']
+                    || !str_ends_with($path,$old['revision'].'.json')) continue;
+                if ($_GET['history']===$old['revision']) {
+                    $old['data']=stripDeviceSettings($old['data']);
+                    return [['ok'=>true]+$old,200];
+                }
+                $history[]=['version'=>$old['version'],'revision'=>$old['revision'],'updatedAt'=>$old['updatedAt'],
+                    'count'=>count($old['data']['transactions'])];
+            }
+            return $_GET['history']==='list' ? [['ok'=>true,'history'=>$history,'ledgerId'=>$s['ledgerId']],200]
+                : [['ok'=>false,'error'=>'version unavailable'],404];
+        }
         $data = $s['state'] === 'empty' ? null : stripDeviceSettings($s['data']);
         return [[
             'ok' => true,
             'version' => $s['version'],
+            'ledgerId'=>$s['ledgerId'],'revision'=>$s['revision'],
             'updatedAt' => $s['updatedAt'],
             'data' => $data,
         ], 200];
@@ -251,51 +292,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!is_array($body)) {
         sendJson(['ok' => false, 'error' => 'bad request'], 400);
     }
-    $baseVersion = intval($body['baseVersion'] ?? 0);
+    $baseVersion = $body['baseVersion'] ?? null;
+    $baseRevision = $body['baseRevision'] ?? null;
     $data = isset($body['data']) ? $body['data'] : null;
-    if ($data === null) {
+    if (!is_int($baseVersion)||!is_string($baseRevision)||!empty($body['force'])||!validLedger($data)) {
         sendJson(['ok' => false, 'error' => 'missing data'], 400);
     }
-    $force = !empty($body['force']);
 
     // 入库前剔除设备本地配置（令牌 / PIN 哈希 / 锁 / 主题），旧客户端上传也不落盘
     $data = stripDeviceSettings($data);
 
-    [$resp, $code] = withLock(function () use ($baseVersion, $data, $force) {
+    [$resp, $code] = withLock(function () use ($baseVersion, $data, $baseRevision) {
         $current = readState();
 
-        // 损坏：默认拒绝写入（避免把损坏状态版本号化）；强制覆盖时先隔离留证再重建
         if ($current['state'] === 'corrupt') {
-            if (!$force) {
-                return [['ok' => false, 'error' => 'data file corrupt'], 500];
-            }
-            quarantineCorrupt();
-            $current = ['state' => 'empty', 'version' => 0, 'updatedAt' => null, 'data' => null];
+            return [['ok' => false, 'error' => 'data file corrupt'], 500];
         }
 
-        // 冲突：服务器版本比客户端基准更新，且不是强制覆盖 → 返回服务器数据，不静默覆盖
-        if (!$force && $current['version'] > $baseVersion && $current['data'] !== null) {
+        if ($current['version'] !== $baseVersion || $current['revision'] !== $baseRevision) {
             return [[
                 'ok' => false,
                 'conflict' => true,
                 'version' => $current['version'],
+                'ledgerId'=>$current['ledgerId'],'revision'=>$current['revision'],
                 'updatedAt' => $current['updatedAt'],
                 'data' => stripDeviceSettings($current['data']),
             ], 409];
         }
 
-        rotateHistory();
+        archiveCurrent($current);
         $next = [
-            'version' => max($current['version'], $baseVersion) + 1,
+            'version' => $baseVersion + 1,
+            'ledgerId' => $current['ledgerId'] ?: bin2hex(random_bytes(32)),
             'updatedAt' => date('c'),
             'data' => $data,
         ];
         if (!writeState($next)) {
             return [['ok' => false, 'error' => 'write failed'], 500];
         }
+        foreach (array_slice(revisions($next['ledgerId']),HISTORY_KEEP) as $path) @unlink($path);
         return [[
             'ok' => true,
             'version' => $next['version'],
+            'ledgerId'=>$next['ledgerId'],'revision'=>hash_file('sha256',DATA_FILE),
             'updatedAt' => $next['updatedAt'],
         ], 200];
     }, true);

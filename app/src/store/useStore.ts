@@ -86,8 +86,8 @@ interface AppState extends InitialState {
   // 云同步（自建服务器）
   setSyncConfig: (patch: Partial<SyncConfig>) => void
   markBackup: () => void
-  markSynced: (version: number) => void
-  applyRemote: (d: ExportData, version: number) => void
+  markSynced: (version: number, baseline?:SyncConfig['baseline']) => void
+  applyRemote: (d: ExportData, version: number, baseline?:SyncConfig['baseline']) => void
 }
 
 export type { SyncConfig }
@@ -379,21 +379,25 @@ export const useStore = create<AppState>()(
         })),
 
       setSyncConfig: (patch) =>
-        set((s) => ({ settings: { ...s.settings, sync: { ...s.settings.sync, ...patch } } })),
+        set((s) => {
+          const sync={ ...s.settings.sync, ...patch }
+          if(!sync.enabled||sync.url!==s.settings.sync.url||sync.token!==s.settings.sync.token)delete sync.baseline
+          return {settings:{...s.settings,sync}}
+        }),
 
       markBackup: () =>
         set((s) => ({ settings: { ...s.settings, lastBackupAt: touch() } })),
 
-      markSynced: (version) =>
+      markSynced: (version,baseline) =>
         set((s) => ({
           settings: {
             ...s.settings,
-            sync: { ...s.settings.sync, version, lastSyncAt: touch() },
+            sync: { ...s.settings.sync, version, baseline, lastSyncAt: touch() },
           },
         })),
 
       // 应用服务器数据（用于拉取/冲突时选择服务器版本）
-      applyRemote: (d, version) =>
+      applyRemote: (d, version,baseline) =>
         set((s) => ({
           liabilities: d.liabilities ?? [],
           categories: d.categories ?? [],
@@ -405,7 +409,7 @@ export const useStore = create<AppState>()(
           settings: {
             ...(d.settings ?? s.settings),
             ...deviceSettingsOf(s.settings),
-            sync: { ...s.settings.sync, version, lastSyncAt: touch() },
+            sync: { ...s.settings.sync, version, baseline, lastSyncAt: touch() },
           },
         })),
     }),

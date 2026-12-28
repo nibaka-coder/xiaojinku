@@ -1,194 +1,145 @@
-import { create } from 'zustand'
-import { useStore } from '@/store/useStore'
-import { pull, push, type RemoteState } from '@/lib/syncService'
-import type { ExportData } from '@/types'
+import {create} from 'zustand'
+import {useStore} from './useStore'
+import {digest,pull,push,type RemoteState,type Head} from '@/lib/syncService'
+import {canSync} from '@/sessionGate'
+import type {SyncConfig} from '@/types'
 
-// 云同步引擎：本地优先 + 自动推拉 + 冲突绝不静默覆盖
-//
-// 安全规则（重要）：
-// 1. 未完成首次拉取前不允许自动推送，避免空账本把服务器上的数据覆盖掉；
-// 2. 服务器版本更新且本地有数据时，弹窗让用户二选一，绝不自动覆盖任何一边；
-// 3. 新设备（本地为空）拉取到服务器数据时，直接导入，不视为冲突。
-
-export interface ConflictPayload {
-  state: RemoteState
+type Conflict={state:RemoteState;local:string;config:SyncConfig}
+type Mode='auto'|'review'|'local'|'remote'|'restore'
+interface SyncState {
+  status:'idle'|'syncing'
+  lastError:string
+  conflict:Conflict|null
+  syncNow:()=>Promise<void>
+  review:()=>Promise<void>
+  restore:(revision:string)=>Promise<void>
+  resolveWithLocal:()=>Promise<void>
+  resolveWithRemote:()=>Promise<void>
+  dismissConflict:()=>void
 }
+const cfg=()=>useStore.getState().settings.sync
+let deferred=false
+let started=false
+let epoch=0
+let timer:number
+let applying=false
+let queued=false
+const baseline=(head:Head,local:string)=>({ledgerId:head.ledgerId,revision:head.revision,digest:local})
 
-interface SyncStoreState {
-  status: 'idle' | 'syncing'
-  lastError: string
-  conflict: ConflictPayload | null
-  armed: boolean // 是否已与服务器对齐（未对齐前禁止自动推送）
-  syncNow: () => Promise<void>
-  uploadNow: () => Promise<void>
-  downloadNow: () => Promise<void>
-  scheduleSync: () => void
-  resolveWithRemote: () => void
-  resolveWithLocal: () => Promise<void>
-  dismissConflict: () => void
-  clearError: () => void
-}
-
-let timer: ReturnType<typeof setTimeout> | null = null
-let subscribing = false
-// 刚从服务器取回数据后短暂抑制自动推送，避免把相同数据原样回传
-let remoteAppliedAt = 0
-
-// 本机是否尚未形成真实账本：全新空账本，或仍是未动过的示例数据。
-// 这类情况拉取到服务器数据时直接采用，不弹冲突框（换手机/首次接入的正常场景）。
-function isLocalUntouched(): boolean {
-  const s = useStore.getState()
-  if (s.settings.isSeed === true) return true
-  return (
-    s.transactions.length === 0 &&
-    s.liabilities.length === 0 &&
-    s.categories.length === 0 &&
-    s.securities.length === 0 &&
-    s.investTxns.length === 0
-  )
-}
-
-function cfg() {
-  const s = useStore.getState()
-  return s.settings.sync
-}
-
-function exportSnapshot(): ExportData {
-  return useStore.getState().exportData()
-}
-
-export const useSyncStore = create<SyncStoreState>((set, get) => ({
-  status: 'idle',
-  lastError: '',
-  conflict: null,
-  armed: false,
-
-  // 改动后 2 秒防抖推送
-  scheduleSync: () => {
-    if (!cfg().enabled) return
-    if (!get().armed) return
-    if (Date.now() - remoteAppliedAt < 3000) return
-    if (timer) clearTimeout(timer)
-    timer = setTimeout(() => {
-      timer = null
-      get().uploadNow()
-    }, 2000)
-  },
-
-  // 拉取并按需处理（打开应用时用）
-  syncNow: async () => {
-    const c = cfg()
-    if (!c.enabled || !c.url) return
-    set({ status: 'syncing', lastError: '' })
-    const res = await pull({ url: c.url, token: c.token, version: c.version })
-    if (res.kind === 'error') {
-      set({ status: 'idle', lastError: res.message, armed: true })
-      return
-    }
-    if (res.kind === 'remote-newer') {
-      // 新设备（本地为空）直接采用服务器数据；否则交给用户裁决
-      if (isLocalUntouched()) {
-        remoteAppliedAt = Date.now()
-        useStore.getState().applyRemote(res.state.data!, res.state.version)
-        set({ status: 'idle', armed: true, lastError: '' })
-        return
+export const useSyncStore=create<SyncState>((set,get)=>{
+  async function run(mode:Mode,revision?:string){
+    const config=cfg()
+    const decision=get().conflict
+    const generation=epoch
+    if(!started||!config.enabled||!config.url||!canSync()||get().status==='syncing')return
+    if(mode==='auto'&&(deferred||decision))return
+    if(mode==='restore'&&decision)return
+    const current=()=>epoch===generation&&cfg()===config&&canSync()
+    const snapshot=useStore.getState()
+    const data=snapshot.exportData()
+    const unchanged=()=>current()&&snapshot===useStore.getState()
+    set({status:'syncing',lastError:''})
+    try{
+      const local=await digest(data)
+      if(!current())return
+      const remote=await pull(config)
+      if(!unchanged())throw Error('本机记录已变化，请重新核对')
+      const base=config.baseline
+      const same=base&&base.revision===remote.revision&&config.version===remote.version
+      if(base&&(base.ledgerId!==remote.ledgerId||remote.version<config.version||
+        (remote.version===config.version&&!same)))throw Error('账本标识或版本异常，已暂停同步，请先备份并核对')
+      const review=()=>{
+        deferred=false
+        set({conflict:{state:remote,local,config}})
       }
-      set({ status: 'idle', conflict: { state: res.state }, armed: true })
-      return
+      if(mode==='review')return review()
+      if(mode==='local'||mode==='remote'){
+        if(!decision||decision.config!==config||decision.local!==local||
+          decision.state.revision!==remote.revision||decision.state.version!==remote.version)return review()
+      }
+      if(mode==='auto'&&(!base||(!same&&base.digest!==local)))return review()
+      if(mode==='auto'&&same&&base?.digest===local)return
+      if(mode==='remote'||(mode==='auto'&&!same)){
+        if(!remote.data)throw Error('云端暂无账本')
+        const hash=await digest(remote.data)
+        if(!unchanged())throw Error('本机记录已变化，未下载')
+        applying=true
+        snapshot.applyRemote(remote.data,remote.version,baseline(remote,hash))
+      }else{
+        let payload=data,hash=local
+        if(mode==='restore'){
+          if(!same||base?.digest!==local||!revision)throw Error('请先完成同步，再恢复历史版本')
+          const old=await pull(config,revision)
+          if(!old.data||old.ledgerId!==remote.ledgerId||old.version>=remote.version)throw Error('历史版本不匹配')
+          payload=old.data
+          hash=await digest(payload)
+        }
+        if(remote.data&&payload.settings.isSeed&&mode!=='restore')throw Error('示例账本不能覆盖已有云端账本')
+        if(!unchanged())throw Error('本机记录已变化，未上传')
+        const next=await push(config,remote,payload)
+        if(!current())return
+        if(mode==='restore'&&!unchanged())throw Error('云端已恢复，本机有新修改，请核对冲突')
+        applying=true
+        if(mode==='restore')snapshot.applyRemote(payload,next.version,baseline(next,hash))
+        else snapshot.markSynced(next.version,baseline(next,hash))
+      }
+      deferred=false
+      set({conflict:null})
+    }catch(e){
+      if(current())set({lastError:e instanceof Error?e.message:'同步失败',conflict:null})
+    }finally{
+      applying=false
+      if(epoch===generation){
+        set({status:'idle'})
+        if(queued){queued=false;schedule()}
+      }
     }
-    set({ status: 'idle', armed: true, lastError: '' })
-  },
+  }
+  return {
+    status:'idle',lastError:'',conflict:null,
+    syncNow:()=>run('auto'),review:()=>run('review'),restore:r=>run('restore',r),
+    resolveWithLocal:()=>run('local'),resolveWithRemote:()=>run('remote'),
+    dismissConflict:()=>{
+      if(get().status==='syncing')return
+      deferred=true
+      set({conflict:null,lastError:'已暂停，请在云同步中核对版本'})
+    },
+  }
+})
 
-  // 上传本地数据
-  uploadNow: async () => {
-    const c = cfg()
-    if (!c.enabled || !c.url) return
-    if (isLocalUntouched() && !get().armed) {
-      set({ lastError: '本机暂无数据，请先从服务器下载' })
-      return
-    }
-    set({ status: 'syncing', lastError: '' })
-    const res = await push({ url: c.url, token: c.token, version: c.version }, exportSnapshot())
-    if (res.kind === 'ok') {
-      useStore.getState().markSynced(res.version)
-      set({ status: 'idle', armed: true, lastError: '' })
-      return
-    }
-    if (res.kind === 'conflict') {
-      set({ status: 'idle', conflict: { state: res.state } })
-      return
-    }
-    set({ status: 'idle', lastError: res.message })
-  },
-
-  // 强制以服务器为准下载（用户手动点「立即下载」时不经冲突判断）
-  downloadNow: async () => {
-    const c = cfg()
-    if (!c.enabled || !c.url) return
-    set({ status: 'syncing', lastError: '' })
-    const res = await pull({ url: c.url, token: c.token, version: -1 })
-    if (res.kind === 'error') {
-      set({ status: 'idle', lastError: res.message })
-      return
-    }
-    if (res.kind === 'remote-newer' && res.state.data) {
-      remoteAppliedAt = Date.now()
-      useStore.getState().applyRemote(res.state.data, res.state.version)
-      set({ status: 'idle', armed: true, lastError: '' })
-      return
-    }
-    set({ status: 'idle', armed: true, lastError: '' })
-  },
-
-  // 冲突：采用服务器数据
-  resolveWithRemote: () => {
-    const c = get().conflict
-    if (!c?.state.data) {
-      set({ conflict: null })
-      return
-    }
-    remoteAppliedAt = Date.now()
-    useStore.getState().applyRemote(c.state.data, c.state.version)
-    set({ conflict: null, armed: true, lastError: '' })
-  },
-
-  // 冲突：保留本机数据并强制覆盖服务器
-  resolveWithLocal: async () => {
-    const c = get().conflict
-    if (!c) return
-    const conf = cfg()
-    set({ conflict: null, status: 'syncing', lastError: '' })
-    const res = await push(
-      { url: conf.url, token: conf.token, version: c.state.version },
-      exportSnapshot(),
-      true
-    )
-    if (res.kind === 'ok') {
-      useStore.getState().markSynced(res.version)
-      set({ status: 'idle', armed: true, lastError: '' })
-      return
-    }
-    set({ status: 'idle', lastError: res.kind === 'error' ? res.message : '覆盖失败' })
-  },
-
-  dismissConflict: () => set({ conflict: null }),
-  clearError: () => set({ lastError: '' }),
-}))
-
-// 数据变化时自动安排推送（仅在启用同步且已与服务器对齐后）
-export function startSyncWatcher() {
-  if (subscribing) return
-  subscribing = true
-  useStore.subscribe((state, prev) => {
-    const c = state.settings.sync
-    if (!c.enabled || !c.url) return
-    const changed =
-      state.transactions !== prev.transactions ||
-      state.liabilities !== prev.liabilities ||
-      state.categories !== prev.categories ||
-      state.securities !== prev.securities ||
-      state.investTxns !== prev.investTxns ||
-      state.settings.cashOpening !== prev.settings.cashOpening
-    if (changed) useSyncStore.getState().scheduleSync()
+function sync(){void useSyncStore.getState().syncNow()}
+function schedule(){
+  clearTimeout(timer)
+  if(useSyncStore.getState().status==='syncing'){queued=true;return}
+  timer=window.setTimeout(sync,2000)
+}
+function cancel(){
+  epoch++
+  queued=false
+  clearTimeout(timer)
+  useSyncStore.setState({status:'idle',conflict:null})
+}
+export function startSyncWatcher(){
+  if(started)return
+  started=true
+  window.addEventListener('xjk:locked',cancel)
+  window.addEventListener('xjk:verified',sync)
+  const poll=window.setInterval(sync,30000)
+  const unsubscribe=useStore.subscribe((state,prev)=>{
+    if(applying)return
+    if(state.settings.sync!==prev.settings.sync){
+      cancel()
+      deferred=false
+      useSyncStore.setState({lastError:''})
+      if(cfg().enabled)sync()
+    }else if(cfg().enabled)schedule()
   })
+  return ()=>{
+    started=false
+    unsubscribe()
+    clearInterval(poll)
+    window.removeEventListener('xjk:locked',cancel)
+    window.removeEventListener('xjk:verified',sync)
+    cancel()
+  }
 }
