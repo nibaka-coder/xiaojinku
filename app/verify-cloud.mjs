@@ -80,6 +80,8 @@ try{
   await click(accept)
   await version(1)
   const first=await head()
+  assert.deepEqual(first.data.securities,[])
+  assert.deepEqual(first.data.investTxns,[])
   assert(!('sync' in first.data.settings))
   assert.equal((await send(first,first.data,{force:true})).status,400)
   await adjust(12345)
@@ -91,6 +93,13 @@ try{
   assert.equal((await send(second,second.data,{baseRevision:first.revision})).status,409)
   const remote=structuredClone(second.data)
   remote.settings.cashOpening+=100
+  remote.securities=[{id:'fixture',code:'X',name:'模拟旧持仓',currency:'HKD',market:'hk',secid:'116.X'}]
+  const trade={security_id:'fixture',datetime:'2025-06-11T15:00:00',currency:'HKD',price:5.24,fee:0.1}
+  remote.investTxns=[
+    {...trade,id:'buy',type:'buy',shares:50},
+    {...trade,id:'sale',type:'sell',shares:2,matchedLots:[{lotId:'buy',shares:2}]},
+    {...trade,id:'div',type:'dividend',shares:48,price:0.12},
+  ]
   assert.equal((await send(second,remote)).status,200)
   await click(now)
   await version(3)
@@ -109,6 +118,11 @@ try{
   await p.waitForFunction(()=>!document.body.innerText.includes('核对账本版本'))
   await sync()
   await version(6)
+  const retained=await head()
+  assert.deepEqual(retained.data.securities,remote.securities)
+  assert.deepEqual(retained.data.investTxns,remote.investTxns)
+  assert.deepEqual(retained.data.settings.hkdRate,remote.settings.hkdRate)
+  console.log('PASS clean seed and legacy investment round trip through cloud and local edit')
   await click('.prefs-sub section:nth-of-type(2) button')
   await text('版本 5 ·')
   if(process.env.SHOTS)await p.screenshot({path:join(process.env.SHOTS,'cloud-390.png')})

@@ -18,13 +18,7 @@ import CategoriesPage from './pages/settings/CategoriesPage'
 import DataPage from './pages/settings/DataPage'
 import Appearance from './pages/settings/Appearance'
 import Lock from './pages/settings/Lock'
-import Fx from './pages/settings/Fx'
-import InvestSettings from './pages/settings/Invest'
 import SyncSettings from './pages/settings/Sync'
-import Holdings from './pages/Holdings'
-import Trades from './pages/Trades'
-import AddInvestTxn from './pages/AddInvestTxn'
-import DividendAssistant from './pages/DividendAssistant'
 import { useSWUpdate } from './hooks/useSWUpdate'
 
 // 根据设置应用浅/暗主题
@@ -105,11 +99,7 @@ export default function App() {
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/statistics" element={<Statistics />} />
           <Route path="/liabilities" element={<Liabilities />} />
-          <Route path="/invest" element={<Navigate to="/invest/holdings" replace />} />
-          <Route path="/invest/holdings" element={<Holdings />} />
-          <Route path="/invest/trades" element={<Trades />} />
-          <Route path="/invest/add" element={<AddInvestTxn />} />
-          <Route path="/invest/dividends" element={<DividendAssistant />} />
+          <Route path="/invest/*" element={<Navigate to="/" replace />} />
           <Route path="/settings" element={<Settings />} />
           <Route path="/settings/balance" element={<Balance />} />
           <Route path="/settings/liabilities" element={<Navigate to="/liabilities" replace />} />
@@ -117,8 +107,8 @@ export default function App() {
           <Route path="/settings/data" element={<DataPage />} />
           <Route path="/settings/appearance" element={<Appearance />} />
           <Route path="/settings/lock" element={<Lock />} />
-          <Route path="/settings/fx" element={<Fx />} />
-          <Route path="/settings/invest" element={<InvestSettings />} />
+          <Route path="/settings/fx" element={<Navigate to="/settings" replace />} />
+          <Route path="/settings/invest" element={<Navigate to="/settings" replace />} />
           <Route path="/settings/sync" element={<SyncSettings />} />
           <Route path="*" element={<Navigate to="/add" replace />} />
         </Route>

@@ -1,15 +1,15 @@
 {
   "name": "小金库",
   "short_name": "小金库",
-  "description": "个人财务应用：日常开销、投资管理、净资产走势（本地优先，可自建云同步）",
+  "description": "小金库：日常记账、收支统计、负债管理与净资产走势",
   "lang": "zh-CN",
   "dir": "ltr",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#f6f3ee",
-  "theme_color": "#5fa896",
+  "background_color": "#f5f6f8",
+  "theme_color": "#059669",
   "icons": [
     {
       "src": "./icons/icon-192.png",

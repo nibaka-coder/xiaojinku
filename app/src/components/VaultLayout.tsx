@@ -6,13 +6,11 @@ const tabs = [
   ['/', '首页', 'home'], ['/transactions', '流水', 'receipt'], ['/add', '记账', 'plus'],
   ['/statistics', '统计', 'chart'], ['/liabilities', '负债', 'wallet'],
 ] as const
-const legacy = [['holdings','持仓'],['trades','记录'],['add','交易'],['dividends','分红']]
 
 export default function VaultLayout() {
   const location = useLocation()
   const {pathname} = location
-  const investing = pathname.startsWith('/invest/')
-  const title = pathname==='/' ? '小金库' : investing ? '投资' :
+  const title = pathname==='/' ? '小金库' :
     tabs.find(([url])=>url===pathname)?.[1] ?? '设置'
   useEffect(()=>{window.scrollTo(0,0)},[pathname])
   return <>
@@ -32,8 +30,6 @@ export default function VaultLayout() {
       </div>
     </header>
     <main className="vault-width">
-      {investing && <div className="flex justify-around mb-4">{legacy.map(([path,label])=>
-        <NavLink key={path} to={'/invest/'+path} className={({isActive})=>isActive?'font-bold text-accent':''}>{label}</NavLink>)}</div>}
       <Outlet/>
     </main>
   </>

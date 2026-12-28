@@ -114,63 +114,9 @@ export function getInitialState(): InitialState {
     updated_at: now,
   })
 
-  const securities: Security[] = [
-    {
-      id: uid('sec_'),
-      code: '600519',
-      name: '贵州茅台',
-      market: 'ashare',
-      currency: 'CNY',
-      secid: '1.600519',
-      manualPrice: 1685,
-      note: '示例持仓',
-      created_at: now,
-      updated_at: now,
-    },
-    {
-      id: uid('sec_'),
-      code: 'AAPL',
-      name: '苹果公司',
-      market: 'us',
-      currency: 'USD',
-      secid: '105.AAPL',
-      manualPrice: 230,
-      note: '示例持仓',
-      created_at: now,
-      updated_at: now,
-    },
-  ]
-  const maotaiId = securities[0].id
-  const aaplId = securities[1].id
-
-  const investTxns: InvestTxn[] = [
-    {
-      id: uid('itx_'),
-      security_id: maotaiId,
-      type: 'buy',
-      datetime: isoOnDay(5, 10, 0),
-      shares: 100,
-      price: 1600,
-      fee: 0,
-      currency: 'CNY',
-      note: '买入',
-      created_at: now,
-      updated_at: now,
-    },
-    {
-      id: uid('itx_'),
-      security_id: aaplId,
-      type: 'buy',
-      datetime: isoOnDay(8, 14, 0),
-      shares: 50,
-      price: 190,
-      fee: 0,
-      currency: 'USD',
-      note: '买入',
-      created_at: now,
-      updated_at: now,
-    },
-  ]
+  // 新账本不生成投资样例。旧账本仍按原格式保存和同步。
+  const securities: Security[] = []
+  const investTxns: InvestTxn[] = []
 
   const transactions: Transaction[] = [
     T('income', 18500, 'cash', 1, { category_id: salaryId, payee: '公司' }),

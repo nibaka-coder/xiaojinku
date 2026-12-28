@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {readFileSync} from 'node:fs'
 
 const html=readFileSync(process.argv[2] || 'dist/index.html')
+assert(!/eastmoney\.com|gtimg\.cn|er-api\.com|exchangerate-api\.com|portfolio\.19950920\.xyz|旧版投资记录入口|分红助手|持仓总览/.test(html.toString()))
 const browser=await puppeteer.launch({executablePath:process.env.CHROME_BIN||'C:/Program Files/Google/Chrome/Application/chrome.exe'})
 try {
   const page=await browser.newPage()
@@ -81,11 +82,9 @@ try {
       if(path==='/settings'){
         await page.waitForSelector('.prefs')
         assert(!await page.$eval('.prefs',e=>e.innerText.includes('¥')))
-        assert.equal(await page.$eval('.prefs-legacy',e=>e.open),false)
+        assert.equal(await page.$('.prefs-legacy, a[href^="#/invest"],a[href="#/settings/invest"],a[href="#/settings/fx"]'),null)
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
         if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/settings-${width}.png`})
-        await page.click('.prefs-legacy summary')
-        assert(await page.$('.prefs-legacy a[href="#/invest/holdings"]'))
         for(const url of ['appearance','sync','balance','categories','lock','data']){
           await page.$eval(`.prefs a[href="#/settings/${url}"]`,e=>e.click())
           await page.waitForSelector('.prefs-sub',{timeout:2000})
@@ -472,5 +471,11 @@ try {
   assert(await page.$eval('input[type=file]',e=>e.disabled))
   assert(await page.$$eval('.prefs-sub details button',els=>els.every(e=>e.disabled)))
   console.log('PASS settings routes, theme, device masking, balance confirmation, import preview/cancel/restore and sync guard')
+  for(const path of ['/invest','/invest/holdings','/invest/trades','/invest/add?edit=old','/invest/dividends','/settings/invest','/settings/fx']){
+    await page.evaluate(hash=>{location.hash=hash},path)
+    await page.waitForFunction(target=>location.hash===target,{timeout:2500},path.startsWith('/invest')?'#/':'#/settings')
+    assert.equal(await page.$('.entry-sheet'),null)
+  }
+  console.log('PASS retired investment bookmarks and no bundled market endpoints')
   assert.deepEqual(errors,[])
 } finally {await browser.close()}

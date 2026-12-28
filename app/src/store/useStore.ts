@@ -6,7 +6,6 @@ import { nowLocalISO } from '@/lib/date'
 import { hashPin } from '@/lib/pin'
 import { getInitialState, type InitialState } from '@/lib/seed'
 import { ledgerSettingsOf, deviceSettingsOf } from '@/lib/ledger'
-import { fetchPrice, fetchFxRates, type FxRates } from '@/lib/quoteService'
 import type {
   Liability,
   Category,
@@ -16,10 +15,7 @@ import type {
   Currency,
   FundSource,
   ThemeMode,
-  Security,
-  InvestTxn,
   SyncConfig,
-  CostBasis,
 } from '@/types'
 // 注意：这是值不是类型，不能放进上面的 import type（否则运行时被擦除）
 import { EXPORT_FORMAT_VERSION } from '@/types'
@@ -30,10 +26,6 @@ type NewCategory = Omit<Category, 'id' | 'order'>
 type UpdateCategory = Partial<Omit<Category, 'id'>> & { id: string }
 type NewTransaction = Omit<Transaction, 'id' | 'created_at' | 'updated_at'>
 type UpdateTransaction = Partial<NewTransaction> & { id: string }
-type NewSecurity = Omit<Security, 'id' | 'created_at' | 'updated_at'>
-type UpdateSecurity = Partial<NewSecurity> & { id: string }
-type NewInvestTxn = Omit<InvestTxn, 'id' | 'created_at' | 'updated_at'>
-type UpdateInvestTxn = Partial<NewInvestTxn> & { id: string }
 
 interface AppState extends InitialState {
   addLiability: (data: NewLiability) => void
@@ -50,27 +42,9 @@ interface AppState extends InitialState {
   // 信用还款：现金流出 + 冲减信用贷款负债
   addRepayment: (amount: number, datetime: string, note?: string) => void
 
-  // 投资管理
-  addSecurity: (data: NewSecurity) => string
-  updateSecurity: (data: UpdateSecurity) => void
-  deleteSecurity: (id: string) => void
-  addInvestTxn: (data: NewInvestTxn) => void
-  updateInvestTxn: (data: UpdateInvestTxn) => void
-  deleteInvestTxn: (id: string) => void
-  // 行情刷新：默认仅刷新当天未取的；force=true 强制全量刷新
-  refreshQuotes: (force?: boolean) => Promise<void>
-
-  setFxRate: (rate: number, manual: boolean) => void
-  setHkdRate: (rate: number, manual: boolean) => void
   setDefaultCurrency: (c: Currency) => void
   setTheme: (t: ThemeMode) => void
   setCashOpening: (n: number) => void
-  // 持仓成本口径：actual = 真实成本（默认），amortized = 摊薄成本（扣累计分红）
-  setCostBasis: (b: CostBasis) => void
-  // 分红助手：记录上次静默检查时间（节流，7 天内不重复请求）
-  setDividendScanAt: (iso: string) => void
-  // 分红助手：忽略 / 取消忽略某条分红（键 = 证券ID|除权日|类型）
-  toggleDividendIgnored: (key: string) => void
 
   setPin: (pin: string) => void
   verifyPin: (pin: string) => boolean
@@ -185,100 +159,6 @@ export const useStore = create<AppState>()(
           ],
         })),
 
-      // ===== 投资管理 =====
-      addSecurity: (data) => {
-        const id = uid('sec_')
-        set((s) => ({
-          securities: [
-            ...s.securities,
-            { ...data, id, created_at: touch(), updated_at: touch() } as Security,
-          ],
-          settings: { ...s.settings, isSeed: false },
-        }))
-        return id
-      },
-
-      updateSecurity: (data) =>
-        set((s) => ({
-          securities: s.securities.map((l) =>
-            l.id === data.id ? ({ ...l, ...data, updated_at: touch() } as Security) : l
-          ),
-        })),
-
-      deleteSecurity: (id) =>
-        set((s) => ({
-          securities: s.securities.filter((l) => l.id !== id),
-          // 同时清理该证券的交易台账
-          investTxns: s.investTxns.filter((t) => t.security_id !== id),
-        })),
-
-      addInvestTxn: (data) =>
-        set((s) => ({
-          investTxns: [
-            ...s.investTxns,
-            { ...data, id: uid('itx_'), created_at: touch(), updated_at: touch() } as InvestTxn,
-          ],
-          settings: { ...s.settings, isSeed: false },
-        })),
-
-      updateInvestTxn: (data) =>
-        set((s) => ({
-          investTxns: s.investTxns.map((t) =>
-            t.id === data.id ? ({ ...t, ...data, updated_at: touch() } as InvestTxn) : t
-          ),
-        })),
-
-      deleteInvestTxn: (id) =>
-        set((s) => ({
-          investTxns: s.investTxns.filter((t) => t.id !== id),
-        })),
-
-      refreshQuotes: async (force) => {
-        const { securities, settings } = get()
-        const fxRate = settings.fxRate.rate
-        const today = new Date().toISOString().slice(0, 10)
-        const toRefresh = securities.filter(
-          (s) => force || !s.lastPrice || (s.quoteUpdatedAt || '').slice(0, 10) !== today
-        )
-        // 汇率与行情并行刷新（失败则保留原值/手动输入），不拖慢行情
-        const fxPromise: Promise<FxRates | null> = fetchFxRates().catch(() => null)
-        for (const s of toRefresh) {
-          const r = await fetchPrice(s.secid, s.market)
-          if (r && r.price > 0) {
-            // 用户未填名称（为空）或仅填了代码本身时，用行情接口返回的真实名称覆盖
-            const resolvedName =
-              r.name && (!s.name || s.name === s.code) ? r.name : s.name || r.name
-            get().updateSecurity({
-              id: s.id,
-              lastPrice: r.price,
-              quoteUpdatedAt: nowLocalISO(),
-              name: resolvedName,
-              dayChangePct: r.changePct,
-            })
-          }
-        }
-        // 汇率结果（与上面行情刷新并行跑）
-        try {
-          const fx = await fxPromise
-          if (fx && fx.usdRate > 0 && fx.hkdRate > 0) {
-            get().setFxRate(fx.usdRate, false)
-            get().setHkdRate(fx.hkdRate, false)
-          }
-        } catch {
-          /* 忽略汇率失败，不影响行情刷新 */
-        }
-      },
-
-      setFxRate: (rate, manual) =>
-        set((s) => ({
-          settings: { ...s.settings, fxRate: { rate, manual, updated_at: touch() } },
-        })),
-
-      setHkdRate: (rate, manual) =>
-        set((s) => ({
-          settings: { ...s.settings, hkdRate: { rate, manual, updated_at: touch() } },
-        })),
-
       setDefaultCurrency: (c) =>
         set((s) => ({ settings: { ...s.settings, defaultCurrency: c } })),
 
@@ -287,18 +167,6 @@ export const useStore = create<AppState>()(
       setCashOpening: (n) =>
         set((s) => ({ settings: { ...s.settings, cashOpening: n, isSeed:false } })),
 
-
-      setCostBasis: (b) => set((s) => ({ settings: { ...s.settings, costBasis: b } })),
-
-      setDividendScanAt: (iso) =>
-        set((s) => ({ settings: { ...s.settings, dividendScanAt: iso } })),
-
-      toggleDividendIgnored: (key) =>
-        set((s) => {
-          const cur = s.settings.dividendIgnored ?? []
-          const next = cur.includes(key) ? cur.filter((k) => k !== key) : [...cur, key]
-          return { settings: { ...s.settings, dividendIgnored: next } }
-        }),
 
       setPin: (pin) =>
         set((s) => ({

@@ -15,7 +15,7 @@ function Rows({items}:{items:Item[]}) {
 }
 
 export default function Settings(){
-  const {theme,appLockEnabled,lastBackupAt,sync,costBasis}=useStore(s=>s.settings)
+  const {theme,appLockEnabled,lastBackupAt,sync}=useStore(s=>s.settings)
   const {status,conflict,lastError}=useSyncStore()
   const syncHint=!sync.enabled?'未开启':!sync.url?'待配置':conflict?'同步冲突':
     status==='syncing'?'同步中':lastError?'同步异常':sync.lastSyncAt?'已开启':'待首次同步'
@@ -45,15 +45,6 @@ export default function Settings(){
           ['/settings/lock','应用锁','lock',appLockEnabled?'已开启':'未开启'],
         ]}/>
       </section>
-      <details className="prefs-legacy">
-        <summary>旧版投资</summary>
-        <Rows items={[
-          ['/invest/holdings','投资记录','chart','小金库旧账'],
-          ['/settings/invest','投资设置','gear',costBasis==='amortized'?'摊薄成本':'真实成本'],
-          ['/settings/fx','汇率','exchange','美元与港元'],
-        ]}/>
-        <p>此处保留小金库原有投资数据，与 Portfolio 独立。</p>
-      </details>
     </div>
   </div>
 }

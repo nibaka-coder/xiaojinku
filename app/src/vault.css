@@ -21,17 +21,15 @@ main.vault-width {padding-block:28px 60px}
 .prefs,.prefs-sub {max-width:920px;margin:auto;overflow-wrap:anywhere}
 .prefs-sub {max-width:680px}
 .prefs-grid {display:grid;gap:20px;grid-template-columns:minmax(0,1fr);align-items:start}
-.prefs h2,.prefs-legacy summary {font-size:13px;color:var(--text-sub);margin:0 4px 8px}
+.prefs h2 {font-size:13px;color:var(--text-sub);margin:0 4px 8px}
 .prefs-list,.prefs-sub .card {background:var(--card);border:1px solid var(--border);border-radius:18px;box-shadow:0 2px 5px #17212e03}
 .prefs-list {padding:0 16px}
 .prefs-list a {display:flex;align-items:center;gap:10px;min-height:60px;padding:9px 0;font-size:15px}
 .prefs-list a+a {border-top:1px solid var(--border)}
 .prefs-list a:hover,.prefs-list a:active {color:var(--accent-strong)}
-.prefs-list small,.prefs-legacy p {color:var(--text-sub);font-size:12px;text-align:right;max-width:42%}
+.prefs-list small {color:var(--text-sub);font-size:12px;text-align:right;max-width:42%}
 .prefs-icon,.prefs-back {display:grid;place-items:center;width:34px;height:34px;border-radius:11px;background:var(--accent-soft);color:var(--accent-strong)}
 .prefs-back {background:var(--card);border:1px solid var(--border);width:38px;height:38px}
-.prefs-legacy summary {cursor:pointer;padding-block:6px}
-.prefs-legacy p {max-width:none;text-align:left;margin:10px 4px}
 .prefs-sub h2 {font-weight:600}
 .prefs-sub :is(.btn-ghost,.btn-primary,.btn-outline,.btn-danger) {display:inline-flex;justify-content:center;align-items:center;min-height:42px;padding:9px 12px;border-radius:12px;font-size:14px}
 .prefs-sub [aria-disabled=true] {opacity:.5;cursor:default}
