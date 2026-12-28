@@ -18,6 +18,29 @@ main.vault-width {padding-block:28px 60px}
 .vault-row+.vault-row {border-top:1px solid var(--border)}
 .vault-row>span {padding:10px;color:var(--accent-strong);background:var(--accent-soft);border-radius:12px}
 .vault-row b {max-width:48%}
+.vault-stats {overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.vault-stats h2 {font-weight:600;scroll-margin-top:110px}
+.vault-stats small {color:var(--text-sub);font-size:12px}
+.vault-stats .card {box-shadow:0 2px 5px #17212e03;border-radius:18px;min-width:0}
+.vault-stats .seg-item {padding:7px 14px}
+.vault-stats .seg-item-active {color:var(--accent-strong)}
+.vault-stats select option {background:var(--card)}
+.stats-overview,.stats-total,.stats-pie {display:grid;gap:14px}
+.stats-overview {grid-template-columns:minmax(0,1fr)}
+.stats-total {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stats-total>div:first-child,.stats-overview>button,.stats-total {grid-column:1/-1}
+.stats-total strong,.stats-total b {display:block}
+.stats-total strong {font-size:28px;letter-spacing:-.7px}
+.stats-total b {font-size:15px}
+.stats-pie {grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);align-items:center;margin-top:8px}
+@media(min-width:768px){
+  .stats-overview {grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  .vault-stats .card {padding:24px}
+  .stats-total {grid-template-columns:1.3fr 1fr 1fr;align-items:center}
+  .stats-total>div:first-child {grid-column:auto}
+  .stats-total b {font-size:21px}
+  .stats-pie {margin-top:20px}
+}
 @media(min-width:768px){
   .vault-home section:nth-child(2) .vault-grid {row-gap:40px;margin-top:38px}
 }

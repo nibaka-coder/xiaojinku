@@ -15,9 +15,8 @@ import { lastNMonths, ym, monthRange, monthsBetween, fmtDate } from '@/lib/date'
 import { fmtMoney } from '@/lib/money'
 import EChart from '@/components/EChart'
 
-const ACCENT = '#5fa896'
-const INCOME = '#7cc6a6'
-const EXPENSE = '#ec9a8e'
+const INCOME = '#059669'
+const EXPENSE = '#efa85f'
 
 type RangeKey = 'month' | '3m' | '6m' | '1y' | 'custom'
 
@@ -46,6 +45,11 @@ export default function Statistics() {
 
   const curYm = ym(new Date())
   const [range, setRange] = useState<RangeKey>('month')
+  const [details, setDetails] = useState(false)
+  function openDetail(id:string) {
+    setDetails(true)
+    requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView({block:'start'}))
+  }
   const [customStart, setCustomStart] = useState(curYm)
   const [customEnd, setCustomEnd] = useState(curYm)
 
@@ -62,7 +66,9 @@ export default function Statistics() {
     return { months: m, rangeStart: start, rangeEnd: end }
   }, [range, customStart, customEnd, curYm])
 
-  const crossYear = useMemo(() => new Set(months.map((x) => x.slice(0, 4))).size > 1, [months])
+  const trendMonths = useMemo(()=>months.length===1
+    ? lastNMonths(6,new Date(monthRange(months[0]).start)) : months,[months])
+  const crossYear = trendMonths[0].slice(0,4)!==trendMonths[trendMonths.length-1].slice(0,4)
   const labelOf = (ymStr: string) =>
     crossYear ? ymStr.replace('-', '/') : `${Number(ymStr.split('-')[1])}月`
 
@@ -75,7 +81,7 @@ export default function Statistics() {
     () => actualCategoryBreakdownRange(rangeStart, rangeEnd, transactions, categories),
     [rangeStart, rangeEnd, transactions, categories]
   )
-  const trendData = useMemo(() => actualTrend(months, transactions), [months, transactions])
+  const trendData = useMemo(() => actualTrend(trendMonths, transactions), [trendMonths, transactions])
   const topList = useMemo(
     () => topExpenses(rangeStart, rangeEnd, transactions, 10),
     [rangeStart, rangeEnd, transactions]
@@ -121,10 +127,10 @@ export default function Statistics() {
 
   const trendOption = useMemo<EChartsOption>(
     () => ({
-      color: [INCOME, EXPENSE, ACCENT],
-      tooltip: { trigger: 'axis' },
-      legend: { data: ['收入', '支出', '结余'], bottom: 0, textStyle: { color: '#7c7884' } },
-      grid: { left: 8, right: 8, top: 16, bottom: 36, containLabel: true },
+      color: [INCOME, EXPENSE],
+      tooltip: { trigger: 'axis', confine:true, valueFormatter:v=>fmtMoney(Number(v),'CNY') },
+      legend: { data: ['收入', '支出'], top: 0, right:0, icon:'circle',itemWidth:9,textStyle: { color: '#828998' } },
+      grid: { left: 0, right: 4, top: 35, bottom: 4, containLabel: true },
       xAxis: {
         type: 'category',
         data: trendData.map((t) => labelOf(t.ym)),
@@ -133,91 +139,115 @@ export default function Statistics() {
       },
       yAxis: {
         type: 'value',
-        axisLabel: { formatter: (v: number) => `${v / 1000}k`, color: '#7c7884' },
+        axisLabel: { formatter: (v: number) => Math.abs(v)>=10000?`${v/10000}万`:String(v), color: '#828998' },
         splitLine: { lineStyle: { color: 'rgba(46,44,51,0.06)' } },
       },
       series: [
-        { name: '收入', type: 'line', smooth: true, data: trendData.map((t) => Math.round(t.income)) },
-        { name: '支出', type: 'line', smooth: true, data: trendData.map((t) => Math.round(t.expense)) },
-        { name: '结余', type: 'bar', data: trendData.map((t) => Math.round(t.net)), barWidth: '40%' },
+        { name: '收入', type: 'bar', barMaxWidth:18, itemStyle:{borderRadius:[4,4,0,0]}, data: trendData.map(t=>t.income) },
+        { name: '支出', type: 'bar', barMaxWidth:18, itemStyle:{borderRadius:[4,4,0,0]}, data: trendData.map(t=>t.expense) },
       ],
     }),
     [trendData, crossYear]
   )
 
   const dark = useDark()
-  // 环形图：中心显示总支出，扇区显示整数百分比，分类明细改用下方 HTML 图例（含金额）
+  const distribution=useMemo(()=>{
+    const groups=slices.length<=4?slices.map(s=>({name:s.category.name,amount:s.amount})):
+      [...slices.slice(0,3).map(s=>({name:s.category.name,amount:s.amount})),
+        {name:'其余分类',amount:slices.slice(3).reduce((sum,s)=>sum+s.amount,0)}]
+    return groups.map((g,i)=>({...g,color:[INCOME,'#76cbb3',EXPENSE,'#a4b6db'][i]}))
+  },[slices])
   const pieOption = useMemo<EChartsOption>(() => {
     const cardBg = dark ? '#27262c' : '#ffffff'
-    const data = slices.map((s) => ({
-      name: s.category.name,
-      value: Math.round(s.amount),
-      itemStyle: { color: s.category.color, borderColor: cardBg, borderWidth: 2 },
+    const data = distribution.map((s) => ({
+      name: s.name,
+      value: Number(s.amount.toFixed(2)),
+      itemStyle: { color: s.color, borderColor: cardBg, borderWidth: 2 },
     }))
     return {
-      tooltip: { trigger: 'item', formatter: '{b}: ¥{c} ({d}%)' },
+      tooltip: { trigger: 'item', renderMode:'richText', confine:true, formatter: '{b}\n¥{c} ({d}%)' },
       series: [
         {
           type: 'pie',
-          radius: ['56%', '78%'],
+          radius: ['68%', '93%'],
           center: ['50%', '50%'],
-          minAngle: 2,
-          label: {
-            show: true,
-            position: 'inside',
-            formatter: (p: any) => (Number(p.percent) >= 4 ? `${Math.round(p.percent)}%` : ''),
-            color: '#ffffff',
-            fontSize: 11,
-            fontWeight: 600,
-            textBorderColor: 'rgba(0,0,0,0.32)',
-            textBorderWidth: 2,
-          },
+          label: {show:false},
           labelLine: { show: false },
           labelLayout: { hideOverlap: true },
           data,
         },
       ],
     }
-  }, [slices, dark])
+  }, [distribution, dark])
 
   return (
-    <div className="space-y-4">
-      <h1 className="text-lg font-semibold text-main hidden md:block">统计</h1>
-
-      <div className="flex gap-2 text-sm overflow-x-auto">
-        {RANGES.map((r) => (
-          <button
-            key={r.key}
-            onClick={() => setRange(r.key)}
-            className={`chip whitespace-nowrap ${range === r.key ? 'chip-active' : ''}`}
-          >
-            {r.label}
-          </button>
-        ))}
+    <div className="vault-stats space-y-4">
+      <div className="flex justify-between items-center gap-2">
+        <select aria-label="统计周期" className="bg-transparent font-semibold text-sm" value={range} onChange={e=>setRange(e.target.value as RangeKey)}>
+          {RANGES.map(r=><option key={r.key} value={r.key}>{r.key==='month'?periodDisplay:r.label}</option>)}
+        </select>
+        <div className="seg" aria-label="统计视图">
+          {['概览','明细'].map((name,i)=><button key={name} aria-pressed={details===!!i}
+            className={`seg-item ${details===!!i?'seg-item-active':''}`} onClick={()=>setDetails(!!i)}>{name}</button>)}
+        </div>
       </div>
 
       {range === 'custom' && (
-        <div className="card flex items-center gap-3 text-sm">
-          <label className="text-sub">起始月</label>
+        <div className="card grid gap-2 text-sm sm:grid-cols-2">
+          <label className="min-w-0">
+          起始月
           <input
             type="month"
             className="input flex-1"
             value={customStart}
             max={customEnd}
-            onChange={(e) => setCustomStart(e.target.value)}
+            onChange={(e) => {if(e.target.value && e.target.value<=customEnd)setCustomStart(e.target.value)}}
           />
-          <span className="text-faint">至</span>
-          <label className="text-sub">结束月</label>
+          </label>
+          <label className="min-w-0">结束月
           <input
             type="month"
             className="input flex-1"
             value={customEnd}
             min={customStart}
-            onChange={(e) => setCustomEnd(e.target.value)}
+            onChange={(e) => {if(e.target.value && e.target.value>=customStart)setCustomEnd(e.target.value)}}
           />
+          </label>
         </div>
       )}
 
+      {!details ? <div className="stats-overview">
+        <section className="card stats-total">
+          <div><small>{periodLabel}支出</small><strong>{fmtMoney(actual.expense,'CNY')}</strong></div>
+          <div><small>收入</small><b>{fmtMoney(actual.income,'CNY')}</b></div>
+          <div><small>收支结余</small><b>{fmtMoney(actual.net,'CNY')}</b></div>
+        </section>
+        <section className="card">
+          <div className="flex justify-between items-center"><h2>支出分布</h2>
+            <button className="text-xs text-sub" onClick={()=>openDetail('stats-categories')}>全部分类 ›</button></div>
+          {!actual.expense?<p className="text-sub text-center py-10">本期暂无支出</p>:
+            <div className="stats-pie">
+              <div className="relative min-w-0">
+                <EChart option={pieOption} height={156}/>
+                <div className="absolute inset-0 pointer-events-none flex flex-col justify-center items-center text-xs">
+                  <small>支出</small><b>{fmtMoney(actual.expense,'CNY',{compact:true})}</b>
+                </div>
+              </div>
+              <div>{distribution.map((g,i)=><div key={i} className="flex items-center gap-2 py-1.5 text-sm">
+                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{background:g.color}}/>
+                <span className="truncate flex-1">{g.name}</span><b>{Math.round(g.amount/actual.expense*100)}%</b>
+              </div>)}</div>
+            </div>}
+        </section>
+        <section className="card">
+          <div className="flex justify-between items-center"><h2>收支趋势</h2>
+            <small>{months.length===1?`截至 ${months[0]} · 近6月`:periodDisplay}</small></div>
+          <EChart option={trendOption} height={170}/>
+        </section>
+        <button className="card flex justify-between text-sm" onClick={()=>openDetail('stats-cash')}>
+          现金净结余 <b>{fmtMoney(actual.net-loanRepayment,'CNY')} ›</b>
+        </button>
+      </div> : <>
       <section className="card grid grid-cols-3 gap-2 text-center">
         <div>
           <div className="text-xs text-faint">{periodLabel}收入</div>
@@ -239,7 +269,7 @@ export default function Statistics() {
       {/* 现金净结余：还款作为显式减数单独列示，不动收支结余与成本口径 */}
       <section className="card">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-medium text-main">现金净结余</h2>
+          <h2 id="stats-cash" className="font-medium text-main">现金净结余</h2>
           <span className="text-xs text-faint shrink-0 tabular-nums">{periodDisplay}</span>
         </div>
         <div className="text-xs text-faint mt-0.5">现金口径 · 实际收付</div>
@@ -330,30 +360,12 @@ export default function Statistics() {
         </div>
       </section>
 
-      {/* 分类占比：环形图 + 中心总支出 + 分类明细图例 */}
       <section className="card">
-        <h2 className="font-medium text-main mb-2">{periodLabel}支出分类占比</h2>
+        <h2 id="stats-categories" className="font-medium text-main mb-2">全部分类</h2>
         {slices.length === 0 ? (
           <div className="text-center text-faint py-10">该区间暂无支出记录</div>
         ) : (
           <>
-            <div className="relative">
-              <EChart option={pieOption} height={240} />
-              <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                <div
-                  className="w-[124px] h-[124px] rounded-full flex flex-col items-center justify-center"
-                  style={{ background: 'var(--card-2)' }}
-                >
-                  <div
-                    className="text-sm font-semibold text-main tabular-nums"
-                    title={fmtMoney(actual.expense, 'CNY')}
-                  >
-                    {fmtMoney(actual.expense, 'CNY', { compact: true })}
-                  </div>
-                  <div className="text-xs text-faint mt-0.5">支出</div>
-                </div>
-              </div>
-            </div>
             <div className="mt-3 space-y-0.5">
               {slices.map((s) => (
                 <div key={s.category.id} className="flex items-center gap-2 py-1 text-sm">
@@ -413,17 +425,15 @@ export default function Statistics() {
         )}
       </section>
 
-      {/* 收支趋势置于最下 */}
+      {/* 保留逐月结余和精确金额 */}
       <section className="card">
-        <h2 className="font-medium text-main mb-2">
-          {months.length > 1 ? `${periodLabel}收支趋势` : '收支趋势'}
-        </h2>
-        {months.length > 1 ? (
-          <EChart option={trendOption} />
-        ) : (
-          <div className="text-center text-faint py-10">选择更长时间区间（近3月及以上）查看收支趋势</div>
-        )}
+        <h2>逐月收支{months.length===1?' · 近6月':''}</h2>
+        {trendData.map(t=><div key={t.ym} className="py-2 border-b border-soft text-sm">
+          <div className="flex justify-between"><b>{t.ym}</b>结余 {fmtMoney(t.net,'CNY')}</div>
+          <small>收入 {fmtMoney(t.income,'CNY')} · 支出 {fmtMoney(t.expense,'CNY')}</small>
+        </div>)}
       </section>
+      </>}
     </div>
   )
 }

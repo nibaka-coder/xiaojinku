@@ -23,11 +23,12 @@ try {
     })
     const tx=db.transaction('keyval','readwrite')
     const rows=[['income',18500,'工资'],['expense',350,'加油'],['expense',25,'午餐'],['expense',500,'投资划转']]
+    const categories=['工资','交通','餐饮'].map((name,i)=>({id:String(i),name,type:rows[i][0],icon:'wallet',color:'#059669',order:i,is_system:false}))
     const transactions=rows.map(([type,amount,payee],i)=>({
       id:String(i),datetime:new Date(Date.now()-i*1000).toISOString(),type,amount,payee,
-      currency:'CNY',fund_source:'cash',is_investment_transfer:i===3
+      currency:'CNY',fund_source:'cash',category_id:String(i),is_investment_transfer:i===3
     }))
-    tx.objectStore('keyval').put(JSON.stringify({version:6,state:{transactions,liabilities:[]}}),'xiaojinku-store')
+    tx.objectStore('keyval').put(JSON.stringify({version:6,state:{transactions,liabilities:[],categories}}),'xiaojinku-store')
     await new Promise(resolve=>tx.oncomplete=resolve)
   })
   await page.reload()
@@ -46,6 +47,26 @@ try {
       await page.click(`.vault-bar ${path==='/settings'?'':'nav '}a[href="#${path}"]`)
       await page.waitForFunction(p=>location.hash==='#'+p&&!!document.querySelector('main>*'),{timeout:2500},path)
         .catch(async e=>{console.error(path,page.url(),errors);throw e})
+      if(path==='/statistics'){
+        await page.waitForFunction(()=>document.querySelectorAll('.stats-overview canvas').length===2)
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        assert.match(await page.$eval('.stats-total',e=>e.innerText),/375\.00/)
+        if(process.env.SHOTS){
+          await page.waitForFunction(()=>{
+            const img=Array.from(document.querySelectorAll('.stats-overview canvas'),c=>c.toDataURL()).join()
+            const done=img===window.lastFrame
+            window.lastFrame=img
+            return done
+          },{polling:150,timeout:5000})
+          await page.screenshot({path:`${process.env.SHOTS}/stats-${width}.png`})
+        }
+        await page.select('.vault-stats select','3m')
+        await page.click('.vault-stats .seg button:last-child')
+        await page.waitForSelector('#stats-cash')
+        assert.match(await page.$eval('.vault-stats',e=>e.innerText),/摊销成本明细/)
+        await page.click('.vault-stats .seg button:first-child')
+        assert.equal(await page.$eval('.vault-stats select',e=>e.value),'3m')
+      }
     }
     await page.waitForSelector('.vault-home')
     console.log('PASS',width,'navigation, totals, transfer exclusion, masking and width')
