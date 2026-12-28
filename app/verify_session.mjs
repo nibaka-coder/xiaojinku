@@ -5,10 +5,11 @@ import { once } from 'node:events'
 import { readFileSync } from 'node:fs'
 import puppeteer from 'puppeteer-core'
 
+const dir=process.argv[2]||'dist'
 for (const f of ['sw.js','session-check.php']) {
-  assert.deepEqual(readFileSync(`dist/${f}`), readFileSync(`public/${f}`))
+  assert.deepEqual(readFileSync(`${dir}/${f}`), readFileSync(`public/${f}`))
 }
-const server = spawn(process.env.PHP_BIN || 'php', ['-S','127.0.0.1:0','-t','dist'], {stdio:['ignore','ignore','pipe']})
+const server = spawn(process.env.PHP_BIN || 'php', ['-S','127.0.0.1:0','-t',dir], {stdio:['ignore','ignore','pipe']})
 try {
   const [line] = await once(server.stderr,'data')
   const origin = line.toString().match(/http:\/\/127\.0\.0\.1:\d+/)?.[0]
@@ -23,6 +24,7 @@ try {
       if (mobile) await page.setViewport({width:390,height:844,isMobile:true,hasTouch:true})
       page.setDefaultTimeout(8000)
       let state = 'deny'
+      let release
       const errors = []
       page.on('pageerror',e=>errors.push(e.message))
       await page.setRequestInterception(true)
@@ -32,6 +34,7 @@ try {
         if (req.url()===origin+'/session-check.php') {
           assert.equal(req.method(),'POST')
           assert.equal(req.headers().accept,'application/json')
+          if(state==='hold'){release=()=>req.continue();return}
           if (state==='deny') return req.respond({status:401,contentType:'application/json',body:'{"error":"unauthorized"}'})
           if (state==='down') return req.respond({status:503})
           if (state==='stale') return req.respond({status:200,contentType:'application/json',body:'{"check":"old"}'})
@@ -75,6 +78,25 @@ try {
       await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})))
       await unlocked()
       const second = await browser.newPage()
+      for(const delay of [1000,30000]){
+        await second.bringToFront()
+        await locked()
+        await page.evaluate(ms=>{
+          const real=Date.now
+          Date.now=()=>real()+ms
+        },delay)
+        state='hold'
+        const pending=page.waitForRequest(r=>r.url()===origin+'/session-check.php')
+        await page.bringToFront()
+        await pending
+        assert.deepEqual(await page.$eval('#root',e=>[e.hidden,e.inert]),[delay>=30000,true])
+        await locked()
+        state='ok'
+        await release()
+        await unlocked()
+        assert.equal(await page.$eval('#root',e=>e.inert),false)
+      }
+      console.log('PASS short read-only preview, slow response cutoff and 30s boundary')
       await second.bringToFront()
       await locked()
       state='deny'

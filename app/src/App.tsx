@@ -52,7 +52,8 @@ export default function App() {
   const background=quick && location.state?.from
   const [hydrated, setHydrated] = useState(() => useStore.persist.hasHydrated())
   const appLockEnabled = useStore((s) => s.settings.appLockEnabled)
-  const [locked, setLocked] = useState(appLockEnabled)
+  const [unlocked, setUnlocked] = useState(false)
+  const locked=appLockEnabled&&!unlocked
   const conflict = useSyncStore((s) => s.conflict)
   const syncStatus = useSyncStore((s) => s.status)
   const resolveWithRemote = useSyncStore((s) => s.resolveWithRemote)
@@ -69,14 +70,14 @@ export default function App() {
 
   // 数据就绪后启动同步：先拉一次（新设备自动取回数据），并监听改动自动推送
   useEffect(() => {
-    if (!hydrated) return
+    if (!hydrated||locked) return
     startSyncWatcher()
     const sync = useStore.getState().settings.sync
     if (sync.enabled && sync.url) useSyncStore.getState().syncNow()
-  }, [hydrated])
+  }, [hydrated,locked])
 
   if (!hydrated) return <LoadingScreen />
-  if (locked) return <LockScreen onUnlock={() => setLocked(false)} />
+  if (locked) return <LockScreen onUnlock={() => setUnlocked(true)} />
 
   return (
     <>
