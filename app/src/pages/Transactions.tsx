@@ -1,343 +1,188 @@
 import { useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { useStore } from '@/store/useStore'
 import Modal from '@/components/Modal'
-import EmptyState from '@/components/EmptyState'
 import { Icon, Glyph } from '@/components/Icon'
-import { fmtTime, lastNMonths, ym, monthRange, monthsBetween } from '@/lib/date'
+import { fmtDate, fmtTime, lastNMonths, ym, monthRange, todayDateISO } from '@/lib/date'
 import { fmtMoney } from '@/lib/money'
 import { isAmortized } from '@/lib/calc'
+import type { Transaction } from '@/types'
+import AddTransaction from './AddTransaction'
 
-type TypeFilter = 'all' | 'expense' | 'income'
-type RangeKey = 'month' | '3m' | '6m' | '1y' | 'custom'
+const types = {all:'全部',expense:'支出',income:'收入',repay:'还款',transfer:'投资划转'} as const
+const periods = {month:'本月','3':'近3月','6':'近6月','12':'近1年',custom:'自定义'} as const
+type Kind=keyof typeof types
+type Period=keyof typeof periods
+const kind=(t:Transaction)=>t.is_investment_transfer?'transfer':t.is_repayment?'repay':t.type
+const money=(n:number)=>fmtMoney(n,'CNY')
+function dateLabel(day:string) {
+  const [y,m,d]=day.split('-').map(Number)
+  const yesterday=new Date()
+  yesterday.setDate(yesterday.getDate()-1)
+  const prefix=day===todayDateISO()?'今天 · ':day===fmtDate(yesterday.toISOString())?'昨天 · ':''
+  return `${prefix}${y===new Date().getFullYear()?'':y+'年'}${m}月${d}日`
+}
 
-const TYPE_FILTERS: { key: TypeFilter; label: string }[] = [
-  { key: 'all', label: '全部' },
-  { key: 'expense', label: '支出' },
-  { key: 'income', label: '收入' },
-]
-// 时间范围常驻一行；「自定义」收进筛选面板，避免首屏堆四行控件
-const RANGES: { key: RangeKey; label: string }[] = [
-  { key: 'month', label: '本月' },
-  { key: '3m', label: '近3月' },
-  { key: '6m', label: '近6月' },
-  { key: '1y', label: '近1年' },
-]
-
-function dayLabel(day: string): string {
-  const [y, m, d] = day.split('-').map(Number)
-  const w = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'][new Date(y, m - 1, d).getDay()]
-  return `${m}月${d}日 · ${w}`
+function sums(items:Transaction[]) {
+  const totals={expense:0,income:0,repay:0,transferIn:0,transferOut:0}
+  for(const t of items){
+    const key=kind(t)
+    if(key==='transfer')totals[t.type==='income'?'transferIn':'transferOut']+=t.amount
+    else totals[key]+=t.amount
+  }
+  return totals
 }
 
 export default function Transactions() {
-  const navigate = useNavigate()
-  const transactions = useStore((s) => s.transactions)
-  const categories = useStore((s) => s.categories)
-  const liabilities = useStore((s) => s.liabilities)
-  const deleteTransaction = useStore((s) => s.deleteTransaction)
-
-  const curYm = ym(new Date())
-  const [q, setQ] = useState('')
-  const [typeFilter, setTypeFilter] = useState<TypeFilter>('all')
-  const [range, setRange] = useState<RangeKey>('month')
-  const [showFilters, setShowFilters] = useState(false)
-  const [customStart, setCustomStart] = useState(curYm)
-  const [customEnd, setCustomEnd] = useState(curYm)
-  const [pendingDel, setPendingDel] = useState<{ id: string; label: string } | null>(null)
-
-  const activeFilterCount = useMemo(() => {
-    let n = 0
-    if (typeFilter !== 'all') n++
-    if (range === 'custom') n++
-    return n
-  }, [typeFilter, range])
-
-  const { rangeStart, rangeEnd } = useMemo(() => {
-    let m: string[]
-    if (range === 'month') m = [curYm]
-    else if (range === '3m') m = lastNMonths(3)
-    else if (range === '6m') m = lastNMonths(6)
-    else if (range === '1y') m = lastNMonths(12)
-    else m = monthsBetween(customStart, customEnd)
-    if (m.length === 0) m = [customStart]
-    const { start } = monthRange(m[0])
-    const { end } = monthRange(m[m.length - 1])
-    return { rangeStart: start, rangeEnd: end }
-  }, [range, customStart, customEnd, curYm])
-
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories])
-  const liabMap = useMemo(() => new Map(liabilities.map((l) => [l.id, l])), [liabilities])
-  // 长期负债还款显示对应负债名；无负债 ID 的历史信用池还款沿用旧称
-  const repayLabel = (id?: string) => (id && liabMap.get(id) ? `${liabMap.get(id)!.name}还款` : '信用还款')
-
-  const list = useMemo(() => {
-    let arr = [...transactions]
-    if (typeFilter !== 'all') arr = arr.filter((t) => t.type === typeFilter)
-    const s = q.trim().toLowerCase()
-    if (s) {
-      arr = arr.filter(
-        (t) =>
-          (t.note || '').toLowerCase().includes(s) ||
-          (t.payee || '').toLowerCase().includes(s)
-      )
-    }
-    const lo = rangeStart
-    const hi = rangeEnd
-    arr = arr.filter((t) => {
-      const ts = new Date(t.datetime).getTime()
-      return ts >= lo && ts <= hi
-    })
-    arr.sort((a, b) => new Date(b.datetime).getTime() - new Date(a.datetime).getTime())
-    return arr
-  }, [transactions, typeFilter, q, rangeStart, rangeEnd])
-
-  const groups = useMemo(() => {
-    const m = new Map<string, typeof list>()
-    for (const t of list) {
-      const d = t.datetime.slice(0, 10)
-      if (!m.has(d)) m.set(d, [])
-      m.get(d)!.push(t)
-    }
-    return Array.from(m.entries())
-  }, [list])
-
-  // 统计条：与统计页主口径一致，投资转账与长期负债还款都不计入支出
-  const totals = useMemo(() => {
-    let expense = 0
-    let income = 0
-    for (const t of list) {
-      if (t.is_investment_transfer || t.is_repayment) continue
-      if (t.type === 'income') income += t.amount
-      else expense += t.amount
-    }
-    return { expense, income }
-  }, [list])
-
-  const groupSums = useMemo(() => {
-    const m = new Map<string, number>()
-    for (const [day, items] of groups) {
-      let net = 0
-      for (const t of items) {
-        if (t.is_investment_transfer) continue
-        net += t.type === 'income' ? t.amount : -t.amount
+  const transactions=useStore(s=>s.transactions)
+  const categories=useStore(s=>s.categories)
+  const liabilities=useStore(s=>s.liabilities)
+  const remove=useStore(s=>s.deleteTransaction)
+  const now=ym(new Date())
+  const [period,periodChange]=useState<Period>('month')
+  const [start,setStart]=useState(now)
+  const [end,setEnd]=useState(now)
+  const [type,setType]=useState<Kind>('all')
+  const [category,setCategory]=useState('')
+  const [search,setSearch]=useState('')
+  const [filters,setFilters]=useState(false)
+  const [selected,select]=useState('')
+  const [editing,edit]=useState('')
+  const [pending,ask]=useState<Transaction>()
+  const [notice,notify]=useState('')
+  const [limit,setLimit]=useState(60)
+  const from=period==='custom'?start:period==='month'?now:lastNMonths(Number(period))[0]
+  const to=period==='custom'?end:now
+  const count=Number(type!=='all')+Number(!!category)
+  function reset(){
+    setSearch('');setCategory('');setType('all');periodChange('month')
+    setStart(now);setEnd(now);setFilters(false);setLimit(60);select('');edit('')
+  }
+  const rows=useMemo(()=>{
+    const catMap=new Map(categories.map(c=>[c.id,c]))
+    const loans=new Map(liabilities.map(l=>[l.id,l.name]))
+    const lo=monthRange(from).start,hi=monthRange(to).end
+    const query=search.trim().toLowerCase()
+    return transactions.flatMap(t=>{
+      const ts=Date.parse(t.datetime)
+      const k=kind(t)
+      if(!(ts>=lo&&ts<=hi)||(type!=='all'&&type!==k)||(category&&category!==t.category_id))return []
+      const cat=catMap.get(t.category_id||'')
+      const repayment=!t.liability_id||t.liability_id==='credit_pool'?'信用还款':`${loans.get(t.liability_id)??'贷款'}还款`
+      const label=k==='repay'?repayment:k==='transfer'?(t.type==='income'?'投资回收':'投资转出'):cat?.name||types[k]
+      const title=t.note||t.payee||label
+      if(query){
+        const fields=[label,types[k],t.note,t.payee,cat?.name,t.amount.toFixed(2),isAmortized(t)?'摊销':'']
+        if(!fields.some(v=>v?.toLowerCase().includes(query)))return []
       }
-      m.set(day, net)
+      const icon=k==='repay'?'card':k==='transfer'?(t.type==='income'?'inbox':'outbox'):cat?.icon||'wallet'
+      return [{t,ts,k,label,title,icon,color:cat?.color}]
+    }).sort((a,b)=>b.ts-a.ts)
+  },[transactions,categories,liabilities,from,to,type,category,search])
+  const totals=useMemo(()=>sums(rows.map(r=>r.t)),[rows])
+  const groups=useMemo(()=>{
+    const days=new Map<string,typeof rows>()
+    for(const row of rows){
+      const day=fmtDate(row.t.datetime)
+      if(!days.has(day))days.set(day,[])
+      days.get(day)!.push(row)
     }
-    return m
-  }, [groups])
-
-  return (
-    <div className="space-y-3">
-      {/* 搜索 + 筛选入口合并为一行 */}
-      <div className="filterbar">
-        <div className="f-input">
-          <Icon name="search" size={16} />
-          <input
-            placeholder="搜索商户 / 备注"
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </div>
-        <button
-          className="f-btn"
-          onClick={() => setShowFilters((v) => !v)}
-          aria-expanded={showFilters}
-        >
-          <Icon name="filter" size={15} />
-          筛选
-          {activeFilterCount > 0 && <span className="f-count">{activeFilterCount}</span>}
-        </button>
-      </div>
-
-      {/* 时间范围：常驻一行分段 */}
-      <div className="timeseg">
-        {RANGES.map((r) => (
-          <button
-            key={r.key}
-            onClick={() => setRange(r.key)}
-            className={`timeseg-item ${range === r.key ? 'timeseg-item-active' : ''}`}
-          >
-            {r.label}
-          </button>
-        ))}
-      </div>
-
-      {/* 类型 / 自定义时间：按需展开 */}
-      {showFilters && (
-        <div className="card filter-panel">
-          <div className="fp-row">
-            <span className="fp-label">类型</span>
-            {TYPE_FILTERS.map((f) => (
-              <button
-                key={f.key}
-                onClick={() => setTypeFilter(f.key)}
-                className={`chip ${typeFilter === f.key ? 'chip-active' : ''}`}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <div className="fp-row">
-            <span className="fp-label">时间</span>
-            <button
-              onClick={() => setRange('custom')}
-              className={`chip ${range === 'custom' ? 'chip-active' : ''}`}
-            >
-              自定义
-            </button>
-            {range === 'custom' && (
-              <div className="flex items-center gap-2 w-full mt-1 text-sm">
-                <input
-                  type="month"
-                  className="input flex-1"
-                  value={customStart}
-                  max={customEnd}
-                  onChange={(e) => setCustomStart(e.target.value)}
-                />
-                <span className="text-faint">至</span>
-                <input
-                  type="month"
-                  className="input flex-1"
-                  value={customEnd}
-                  min={customStart}
-                  onChange={(e) => setCustomEnd(e.target.value)}
-                />
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      <div className="statbar">
-        <span>{list.length} 笔交易</span>
-        <span>
-          支出 <b>{fmtMoney(totals.expense, 'CNY')}</b>
-          {totals.income > 0 && <> · 收入 <b>{fmtMoney(totals.income, 'CNY')}</b></>}
-        </span>
-      </div>
-
-      {/* 一张连续列表 + 日期分组小标题，替代每天一张独立卡片 */}
-      {groups.length > 0 && (
-        <div className="card listcard">
-          {groups.map(([day, items]) => {
-            const sum = groupSums.get(day) ?? 0
-            return (
-              <div key={day}>
-                <div className="grouphd">
-                  <span>{dayLabel(day)}</span>
-                  <span className="sum">
-                    小计 {sum < 0 ? '−' : sum > 0 ? '+' : ''}{fmtMoney(Math.abs(sum), 'CNY')}
-                  </span>
-                </div>
-                {items.map((t) => {
-                  const cat = t.category_id ? catMap.get(t.category_id) : undefined
-                  const sign = t.type === 'income' ? '+' : '−'
-                  const isXfer = !!t.is_investment_transfer
-                  // 资金来源已废弃；只给还款 / 投资转账留个标记，避免旧账被误读
-                  const legacyTag = t.is_repayment ? repayLabel(t.liability_id) : isXfer ? '投资转账' : ''
-                  const glyph = t.is_repayment
-                    ? 'card'
-                    : isXfer
-                    ? t.type === 'income'
-                      ? 'inbox'
-                      : 'outbox'
-                    : cat?.icon ?? 'wallet'
-                  return (
-                    <div
-                      key={t.id}
-                      className="listrow active:bg-card-2"
-                      onClick={() => navigate(`/add?edit=${t.id}`)}
-                    >
-                      <div className="glyph-round">
-                        <Glyph value={glyph} size={16} />
-                      </div>
-                      <div className="lr-mid">
-                        <div className="lr-name truncate">
-                          {t.note ||
-                            cat?.name ||
-                            (t.is_repayment
-                              ? repayLabel(t.liability_id)
-                              : isXfer
-                              ? t.type === 'income'
-                                ? '投资回收'
-                                : '投资转出'
-                              : t.payee || '交易')}
-                        </div>
-                        <div className="lr-meta">
-                          {fmtTime(t.datetime)}{legacyTag && ` · ${legacyTag}`}
-                          {isAmortized(t) && (
-                            <span className="ml-1.5" style={{ color: 'var(--accent-strong)' }}>
-                              · 摊销{t.amortize_months}期（{t.amortize_start_ym} 起，月摊{' '}
-                              {fmtMoney(t.amount / (t.amortize_months || 1), 'CNY')}）
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                      <div className={`lr-amt ${t.type === 'income' ? 'plus' : ''}`}>
-                        {sign} {fmtMoney(t.amount, 'CNY')}
-                      </div>
-                      <button
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          setPendingDel({
-                            id: t.id,
-                            label:
-                              t.note ||
-                              cat?.name ||
-                              (t.is_repayment ? repayLabel(t.liability_id) : t.payee || '交易'),
-                          })
-                        }}
-                        className="p-2 -mr-2 rounded-lg lr-del hover:opacity-100 hover:text-[var(--danger-text)] hover:bg-[var(--card-2)] active:bg-[var(--border)]"
-                        aria-label="删除该笔"
-                      >
-                        <Icon name="trash" size={15} />
-                      </button>
-                    </div>
-                  )
-                })}
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {list.length === 0 && (
-        <div className="card">
-          <EmptyState
-            icon="receipt"
-            title="没有匹配的交易"
-            desc="换个筛选条件或时间范围再看看"
-          />
-        </div>
-      )}
-
-      {pendingDel && (
-        <Modal
-          title="删除交易"
-          onClose={() => setPendingDel(null)}
-          footer={
-            <>
-              <button className="btn btn-ghost" onClick={() => setPendingDel(null)}>
-                取消
-              </button>
-              <button
-                className="btn btn-danger"
-                onClick={() => {
-                  deleteTransaction(pendingDel.id)
-                  setPendingDel(null)
-                }}
-              >
-                删除
-              </button>
-            </>
-          }
-        >
-          <p className="text-sm text-sub">
-            确定删除「{pendingDel.label}」这笔交易吗？删除后不可恢复，对应的余额与统计也会相应回退。
-          </p>
-        </Modal>
-      )}
+    let shown=0
+    const visible=[]
+    for(const [day,items] of days){
+      if(shown>=limit)break
+      const subset=items.slice(0,limit-shown)
+      const daily=sums(subset.map(r=>r.t))
+      visible.push({day,daily,items:subset,partial:subset.length<items.length})
+      shown+=subset.length
+    }
+    return visible
+  },[rows,limit])
+  const special=totals.repay||totals.transferIn||totals.transferOut
+  return <div className="ledger">
+    <div className="ledger-period">
+      <select value={period} aria-label="流水周期" onChange={e=>{periodChange(e.target.value as Period);setLimit(60)}}>
+        {(['month','3','6','12','custom'] as Period[]).map(p=>
+          <option key={p} value={p}>{p==='month'?`${now.slice(0,4)}年${+now.slice(5)}月`:periods[p]}</option>)}
+      </select>
+      <span>{rows.length} 笔</span>
     </div>
-  )
+    {period==='custom'&&<div className="ledger-range">
+      <input type="month" aria-label="起始月" value={start} max={end} onChange={e=>{if(e.target.value&&e.target.value<=end)setStart(e.target.value)}}/>
+      至
+      <input type="month" aria-label="结束月" value={end} min={start} onChange={e=>{if(e.target.value&&e.target.value>=start)setEnd(e.target.value)}}/>
+    </div>}
+    <div className="ledger-search">
+      <Icon name="search" size={18}/>
+      <input type="search" aria-label="搜索流水" placeholder="搜索流水" value={search} onChange={e=>{setSearch(e.target.value);setLimit(60)}}/>
+      <button aria-expanded={filters} onClick={()=>setFilters(!filters)}><Icon name="filter" size={17}/>筛选{count>0&&` (${count})`}</button>
+    </div>
+    {filters&&<div className="card ledger-filters">
+      <div className="flex gap-2 flex-wrap">{(Object.keys(types) as Kind[]).map(k=>
+        <button key={k} className="chip" aria-pressed={type===k} onClick={()=>{setType(k);setCategory('');setLimit(60)}}>{types[k]}</button>)}</div>
+      <div className="flex items-center justify-between gap-3 mt-3">
+        {type!=='transfer'&&type!=='repay'&&<select className="input min-w-0" aria-label="流水分类" value={category} onChange={e=>{setCategory(e.target.value);setLimit(60)}}>
+          <option value="">全部分类</option>
+          {categories.filter(c=>type==='all'||c.type===type).map(c=><option key={c.id} value={c.id}>{c.name} · {types[c.type]}</option>)}
+        </select>}
+        <button className="shrink-0" onClick={reset}>重置</button>
+        <button className="btn btn-primary shrink-0" onClick={()=>setFilters(false)}>完成</button>
+      </div>
+    </div>}
+    {!filters&&count>0&&<button className="ledger-tag" onClick={()=>{setType('all');setCategory('')}}>
+      {category?categories.find(c=>c.id===category)?.name:types[type]} ×
+    </button>}
+    {rows.length>0&&<div className="ledger-totals">
+      {(totals.expense>0||!special)&&<span>支出 <b>{money(totals.expense)}</b></span>}
+      {(totals.income>0||!special)&&<span>收入 <b className="ledger-income">{money(totals.income)}</b></span>}
+      {totals.repay>0&&<span>还款 <b>{money(totals.repay)}</b></span>}
+      {totals.transferIn>0&&<span>投资回收 <b>{money(totals.transferIn)}</b></span>}
+      {totals.transferOut>0&&<span>投资转出 <b>{money(totals.transferOut)}</b></span>}
+    </div>}
+    {notice&&<p role="status">{notice}</p>}
+    {groups.map(({day,items,daily,partial})=><section key={day}>
+      <div className="ledger-day"><h2>{dateLabel(day)}</h2>
+        <small>{partial?'当天还有更多记录':[daily.expense>0&&`支出 ${money(daily.expense)}`,daily.income>0&&`收入 ${money(daily.income)}`].filter(Boolean).join(' · ')}</small>
+      </div>
+      <div className="card ledger-list">{items.map(({t,k,title,icon,label,color})=>{
+        const open=selected===t.id
+        const tint=k==='repay'?'#9160bf':k==='transfer'?'#64748b':k==='income'?'#059669':color||'#d48c36'
+        return <div key={t.id}>
+          <button className="ledger-row" aria-expanded={open} onClick={()=>{select(open?'':t.id);edit('')}}>
+            <span className="ledger-icon" style={{color:tint,background:`color-mix(in srgb, ${tint} 13%, var(--card))`}}><Glyph value={icon} size={20}/></span>
+            <span className="min-w-0 flex-1"><strong className="block truncate">{title}</strong>
+              <small>{label!==title?`${label} · `:''}{fmtTime(t.datetime)}{isAmortized(t)&&<span className="whitespace-nowrap"> · 摊销{t.amortize_months}期</span>}</small>
+            </span>
+            <b className={t.type==='income'?'ledger-income':''}>{t.type==='income'?'+':'−'}{money(t.amount)}</b>
+          </button>
+          {open&&<div className="ledger-info">
+            {editing===t.id?<AddTransaction inlineId={t.id} onFinish={()=>{edit('');select('')}}/>:<>
+              {t.payee&&<p>商户 / 对方：{t.payee}</p>}
+              {t.note&&<p>备注：{t.note}</p>}
+              {isAmortized(t)&&<p>{t.amortize_start_ym} 起 · 每月约 {money(t.amount/(t.amortize_months||1))}</p>}
+              <div className="flex items-center gap-4">
+                <span className="flex-1">{t.fund_source==='credit'?'信用':'现金'} · {label}</span>
+                <button onClick={()=>edit(t.id)}>编辑</button>
+                <button style={{color:'var(--danger-text)'}} onClick={()=>ask(t)}>删除</button>
+              </div>
+            </>}
+          </div>}
+        </div>
+      })}</div>
+    </section>)}
+    {rows.length>limit&&<button className="stats-more" onClick={()=>setLimit(limit+60)}>加载更多 · 剩余 {rows.length-limit} 笔</button>}
+    {!rows.length&&<div className="card py-10 text-center">
+      {count||search||period!=='month'?<><p>没有匹配的流水</p><button className="stats-more" onClick={reset}>清除筛选，回到本月</button></>:<p>本月暂无流水，点击「＋」记一笔</p>}
+    </div>}
+    {pending&&<Modal title="删除交易" onClose={()=>ask(undefined)} footer={<>
+      <button className="btn btn-ghost" onClick={()=>ask(undefined)}>取消</button>
+      <button className="btn btn-danger" onClick={()=>{
+        if(useStore.getState().transactions.find(t=>t.id===pending.id)===pending){remove(pending.id);notify('')}
+        else notify('记录已变化，未删除，请重新核对。')
+        ask(undefined);select('')
+      }}>确认删除</button>
+    </>}>
+      <p className="break-words">{fmtDate(pending.datetime)} · {pending.note||pending.payee||types[kind(pending)]} · {money(pending.amount)}</p>
+      <p className="text-sm text-sub mt-2">删除后无法撤销，余额和统计将随之更新。</p>
+    </Modal>}
+  </div>
 }

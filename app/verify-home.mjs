@@ -36,9 +36,9 @@ try {
     categories[4].icon='game'
     categories[5].icon='bag'
     const transactions=rows.map(([type,amount,payee],i)=>({
-      id:String(i),datetime:`${month}-01T12:0${i}:00`,type,amount,payee,
+      id:String(i),datetime:`${month}-${i<2?'01':i===3?'02':'03'}T12:0${i}:00`,type,amount,payee,
       ...(i===4?{amortize_start_ym:month,amortize_months:12}:{}),
-      currency:'CNY',fund_source:'cash',category_id:String(i),is_investment_transfer:i===3
+      currency:'CNY',fund_source:i===2?'credit':'cash',category_id:String(i),is_investment_transfer:i===3
     }))
     const liabilities=[{id:'loan',name:'模拟贷款',kind:'loan',balance:3000,monthly_payment:300,currency:'CNY',created_at:`${month}-01T00:00:00`}]
     tx.objectStore('keyval').put(JSON.stringify({version:6,state:{transactions,liabilities,categories}}),'xiaojinku-store')
@@ -50,16 +50,34 @@ try {
     await page.setViewport({width,height:width<768?844:960})
     assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     const text=await page.$eval('.vault-home',e=>e.innerText)
-    assert.match(text,/317,625\.00/)
+    assert.match(text,/317,650\.00/)
     assert.match(text,/18,125\.00/)
     if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/${width}.png`})
     await page.click('[aria-label="隐藏首页金额"]')
-    assert(!await page.$eval('.vault-home',e=>e.innerText.includes('625.00')))
+    assert(!await page.$eval('.vault-home',e=>e.innerText.includes('650.00')))
     await page.click('[aria-label="隐藏首页金额"]')
     for(const path of ['/transactions','/add','/statistics','/liabilities','/settings','/']){
       await page.click(`.vault-bar ${path==='/settings'?'':'nav '}a[href="#${path}"]`)
       await page.waitForFunction(p=>location.hash==='#'+p&&!!document.querySelector('main>*'),{timeout:2500},path)
         .catch(async e=>{console.error(path,page.url(),errors);throw e})
+      if(path==='/transactions'){
+        await page.waitForSelector('.ledger-row')
+        assert.equal(await page.$$eval('.ledger-day',els=>els.length),3)
+        assert.match(await page.$eval('.ledger-totals',e=>e.innerText),/支出\s*¥375\.00/)
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/ledger-${width}.png`})
+        await page.click('.ledger-search button')
+        await page.select('.ledger-filters select','2')
+        assert.equal(await page.$$eval('.ledger-row',els=>els.length),1)
+        await page.click('.ledger-filters .btn-primary')
+        await page.click('.ledger-tag')
+        await page.type('.ledger-search input','会员')
+        assert.match(await page.$eval('.ledger-row',e=>e.innerText),/摊销12期/)
+        await page.keyboard.press('Escape')
+        await page.select('.ledger-period select','custom')
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await page.select('.ledger-period select','month')
+      }
       if(path==='/add'){
         await page.waitForSelector('.entry-sheet',{visible:true,timeout:2000})
         assert(await page.$eval('.entry-sheet',e=>e.scrollWidth<=e.clientWidth))
@@ -187,6 +205,46 @@ try {
   assert.equal(saved[7].type,'income')
   assert.equal(saved[8].is_repayment,true)
   assert.equal(saved[8].liability_id,'loan')
+  await page.click('.vault-bar nav a[href="#/transactions"]')
+  await page.waitForSelector('.ledger-row')
+  assert.match(await page.$eval('.ledger-totals',e=>e.innerText),/支出\s*¥498\.45/)
+  assert.match(await page.$eval('.ledger-totals',e=>e.innerText),/还款\s*¥300\.00/)
+  for(const term of ['餐饮','投资划转','模拟贷款']){
+    await page.evaluate(()=>window.scrollTo(0,0))
+    await page.$eval('.ledger-search input',e=>{e.focus();e.select()})
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type(term)
+    await page.waitForSelector('.ledger-row',{timeout:2000}).catch(async e=>{
+      console.log(term,await page.$eval('.ledger-search input',el=>el.value),await page.$eval('.ledger',el=>el.innerText))
+      throw e
+    })
+    assert.equal(await page.$$eval('.ledger-row',a=>a.length),1)
+    await page.click('.ledger-row')
+    await page.click('.ledger-info button')
+    await page.type('.ledger-info input[placeholder="可选"]','模拟备注')
+    await page.$eval('.ledger-info .btn-primary',e=>e.scrollIntoView({block:'center'}))
+    await page.click('.ledger-info .btn-primary')
+    await page.waitForSelector('.ledger-info',{hidden:true,timeout:2000})
+    assert.equal(await page.$eval('.ledger-search input',e=>e.value),term)
+    assert.match(await page.$eval('.ledger-row',e=>e.innerText),/模拟备注/)
+  }
+  await page.click('.ledger-row')
+  await page.click('.ledger-info button:last-child')
+  await page.click('.ledger .btn-ghost')
+  assert(await page.$('.ledger-row'))
+  await page.reload()
+  await page.waitForSelector('.ledger-row',{timeout:3000})
+  const after=await page.evaluate(async()=>{
+    const db=await new Promise(resolve=>{const r=indexedDB.open('keyval-store');r.onsuccess=()=>resolve(r.result)})
+    const r=db.transaction('keyval').objectStore('keyval').get('xiaojinku-store')
+    return new Promise(resolve=>{r.onsuccess=()=>resolve(JSON.parse(r.result).state.transactions)})
+  })
+  assert.equal(after.length,saved.length)
+  for(const i of [2,3,8]){
+    assert.equal(after[i].note,'模拟备注')
+    assert.deepEqual(after[i],{...saved[i],note:'模拟备注',updated_at:after[i].updated_at})
+  }
+  console.log('PASS ledger grouping, filters, payment isolation, edit fidelity, cancellation and reload')
   await page.goto('http://localhost/#/add?edit=0')
   await page.waitForSelector('main input[inputmode=decimal]',{timeout:2500})
   assert.equal(await page.$('.entry-sheet'),null)

@@ -99,7 +99,7 @@ export default function App() {
       <Routes location={quick ? background || '/' : location}>
         <Route element={<Layout />}>
           <Route path="/" element={<Home />} />
-          <Route path="/add" element={<AddTransaction />} />
+          <Route path="/add" element={<AddTransaction key={location.search} />} />
           <Route path="/transactions" element={<Transactions />} />
           <Route path="/statistics" element={<Statistics />} />
           <Route path="/liabilities" element={<Liabilities />} />

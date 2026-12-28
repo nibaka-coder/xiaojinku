@@ -16,13 +16,19 @@ const MODES: { key: Mode; label: string }[] = [
   { key: 'repayment', label: '还款' },
 ]
 
-export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;markDirty?:()=>void}={}) {
+interface EntryProps {
+  onSaved?:()=>void
+  markDirty?:()=>void
+  inlineId?:string
+  onFinish?:()=>void
+}
+export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:EntryProps={}) {
   const quick=!!onSaved
   const submitted=useRef(false)
   const [expanded,expand]=useState(false)
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const editId = params.get('edit')
+  const editId = inlineId ?? params.get('edit')
 
   const categories = useStore((s) => s.categories)
   const transactions = useStore((s) => s.transactions)
@@ -53,19 +59,12 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
   const selectedLiability = loanLiabilities.find((l) => l.id === repayLiabilityId)
 
   // 历史上已有还款 / 投资转账交易：编辑时保留其标记，避免一保存就把旧账的口径改掉
-  const legacyFlags = useMemo(() => {
-    const t = transactions.find((x) => x.id === editId)
-    if (!t) return {}
-    return {
-      is_repayment: t.is_repayment,
-      liability_id: t.liability_id,
-      is_investment_transfer: t.is_investment_transfer,
-    }
-  }, [editId, transactions])
+  const [original]=useState(()=>transactions.find(t=>t.id===editId))
+  const special=!!(original?.is_repayment||original?.is_investment_transfer)
+  const stale=!!editId&&(!original||transactions.find(t=>t.id===editId)!==original)
 
   useEffect(() => {
-    if (!editId) return
-    const t = transactions.find((x) => x.id === editId)
+    const t = original
     if (!t) return
     setMode(t.type)
     setAmountStr(String(t.amount))
@@ -77,7 +76,7 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
     setAmortizeOn(!!t.amortize_months && !!t.amortize_start_ym)
     setAmortizeStartYm(t.amortize_start_ym || t.datetime.slice(0, 7))
     setAmortizeMonths(t.amortize_months ? String(t.amortize_months) : '12')
-  }, [editId, transactions])
+  }, [original])
 
   const expenseCats = useMemo(
     () => categories.filter((c) => c.type === 'expense').sort((a, b) => a.order - b.order),
@@ -95,13 +94,12 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
   const isRepayMode = mode === 'repayment'
   // 历史特殊交易没有分类，也允许保存修改
   const validAmount=/^(?:\d+\.?\d{0,2}|\.\d{1,2})$/.test(amountStr)&&Number.isSafeInteger(Math.round(amount*100))
-  const canAmortize = amortizeOn && mode === 'expense'
+  const canAmortize = !special && amortizeOn && mode === 'expense'
   const validSchedule = !!amortizeStartYm && Number.isSafeInteger(+amortizeMonths) && +amortizeMonths>0 &&
     Number(amortizeStartYm.slice(0,4))*12+Number(amortizeStartYm.slice(5))+Number(amortizeMonths)-1<=120000
   const validSelection = isRepayMode ? !!selectedLiability : activeCats.some(c=>c.id===categoryId)
-  const canSave = amount>0 && (quick
-    ? validAmount && !!date && validSelection && (!canAmortize || validSchedule)
-    : isRepayMode ? !!repayLiabilityId : !!categoryId || !!legacyFlags.is_repayment || !!legacyFlags.is_investment_transfer)
+  const canSave = !stale && amount>0 && validAmount && !!date && (special || validSelection ||
+    (!!original && original.type===type && !original.category_id && !categoryId)) && (!canAmortize || validSchedule)
   const months = Math.max(1, Math.floor(Number(amortizeMonths) || 0))
   const perMonth = canAmortize && months > 0 ? amount / months : 0
   const endYm = (() => {
@@ -135,24 +133,25 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
 
   const submit = () => {
     if (!canSave || submitted.current) return
-    const dt = `${date}T${nowLocalISO().slice(11)}`
+    if(editId && useStore.getState().transactions.find(t=>t.id===editId)!==original)return
+    const dt = original ? date+original.datetime.slice(10) : `${date}T${nowLocalISO().slice(11)}`
     const base = {
       type,
       amount,
-      currency: 'CNY' as const,
-      fund_source: 'cash' as const,
+      currency: original?.currency ?? 'CNY' as const,
+      fund_source: original?.fund_source ?? 'cash' as const,
       category_id: isRepayMode ? undefined : categoryId || undefined,
-      payee: type === 'income' || isRepayMode ? undefined : payee || undefined,
+      payee: type === 'income' || isRepayMode ? original?.payee : payee || undefined,
       note: note || undefined,
       datetime: dt,
-      ...legacyFlags,
       ...(isRepayMode ? { is_repayment: true, liability_id: repayLiabilityId } : {}),
       amortize_start_ym: canAmortize ? amortizeStartYm : undefined,
       amortize_months: canAmortize ? months : undefined,
     }
     if (editId) {
-      updateTransaction({ ...base, id: editId })
-      navigate('/transactions')
+      updateTransaction(special ? {id:editId,amount,datetime:dt,note:note||undefined} : { ...base, id: editId })
+      if(onFinish)onFinish()
+      else navigate('/transactions')
     } else {
       submitted.current=quick
       addTransaction(base)
@@ -174,15 +173,16 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
     <div className="space-y-3">
       {!quick&&<div className="flex items-center justify-between">
         <h1 className="text-lg font-semibold text-main hidden md:block">{editId ? '编辑交易' : '记账'}</h1>
-        {editId && (
+        {onFinish?<button onClick={onFinish} className="text-sm">取消编辑</button>:editId && (
           <button onClick={onDelete} className="text-sm" style={{ color: 'var(--danger-text)' }}>
             删除
           </button>
         )}
       </div>}
 
-      <div className="seg-quiet">
-        {MODES.map((m) => (
+      {stale&&<p role="alert">记录已变化，请退出编辑后重新核对。</p>}
+      {special?<p className="text-sm">{original?.is_repayment?'还款':'投资划转'} · 保留原交易类型和账户</p>:<div className="seg-quiet">
+        {MODES.filter(m=>!editId||m.key!=='repayment').map((m) => (
           <button
             key={m.key}
             aria-pressed={mode===m.key}
@@ -192,7 +192,7 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
             {m.label}
           </button>
         ))}
-      </div>
+      </div>}
 
       {/* 金额输入 */}
       <div className={quick?'entry-amount':'card-2 px-4 py-3'}>
@@ -202,17 +202,17 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
             type="text"
             inputMode="decimal"
             aria-label="金额"
-            aria-invalid={quick&&!!amountStr&&!validAmount}
+            aria-invalid={!!amountStr&&!validAmount}
             className="flex-1 min-w-0 bg-transparent text-3xl font-semibold text-main outline-none tabular-nums"
             placeholder="0.00"
             value={amountStr}
-            onChange={(e) => setAmountStr(quick?e.target.value:e.target.value.replace(/[^0-9.]/g, ''))}
+            onChange={(e) => setAmountStr(e.target.value)}
           />
         </div>
-        {quick&&amountStr&&!validAmount&&<p className="field-error">请输入有效金额，最多保留两位小数</p>}
+        {amountStr&&!validAmount&&<p className="field-error">请输入有效金额，最多保留两位小数</p>}
       </div>
 
-      {isRepayMode ? (
+      {special?null:isRepayMode ? (
         <div>
           <label className="label">偿还负债</label>
           {loanLiabilities.length === 0 ? (
@@ -299,11 +299,11 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
         </label>
         <label><Icon name="pin" size={18}/>备注<input placeholder="添加备注" value={note} onChange={e=>setNote(e.target.value)}/></label>
       </div>}
-      <details className={quick?'entry-options':'contents'} open={!quick||undefined} hidden={quick&&mode!=='expense'}>
+      <details className={quick?'entry-options':'contents'} open={!quick||undefined} hidden={special||(quick&&mode!=='expense')}>
       <summary className={quick?'':'hidden'}>商户与费用摊销{amortizeOn?' · 已启用':''}</summary>
       {quick&&<label className="entry-merchant">商户 / 对方<input value={payee} placeholder="可选" onChange={e=>setPayee(e.target.value)}/></label>}
       {/* 费用摊销：一次性支出按期间分摊为每月成本（仅支出；收入与还款不显示） */}
-      {mode === 'expense' && (
+      {!special && mode === 'expense' && (
         <div className="space-y-2">
           <button
             type="button"
@@ -346,7 +346,7 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
                   />
                 </div>
               </div>
-              {quick&&!validSchedule?<p className="field-error">请填写有效的起始月份和摊销期数</p>:<div
+              {!validSchedule?<p className="field-error">请填写有效的起始月份和摊销期数</p>:<div
                 className="card-2 text-sm"
                 style={{ color: 'var(--accent-strong)', background: 'var(--accent-soft)' }}
               >
@@ -367,7 +367,7 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
           <label className="label">日期</label>
           <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
         </div>
-        {mode === 'expense' && (
+        {!special && mode === 'expense' && (
           <div>
             <label className="label">商户 / 对方</label>
             <input
@@ -408,7 +408,7 @@ export default function AddTransaction({onSaved,markDirty}:{onSaved?:()=>void;ma
                 className="btn-primary"
                 style={{ background: 'var(--danger)' }}
                 onClick={() => {
-                  if (!editId) return
+                  if (!editId||stale||useStore.getState().transactions.find(t=>t.id===editId)!==original) return
                   deleteTransaction(editId)
                   setShowDelConfirm(false)
                   navigate('/transactions')
