@@ -10,6 +10,7 @@ export interface Liability {
   id: string
   name: string
   kind: 'credit' | 'loan'
+  creditClosedAt?: string // 停止管理旧信用池的本地时间，保留此前的历史口径
   balance: number // kind='loan' 时为初始本金；kind='credit' 时忽略（由交易推导）
   currency: Currency
   monthly_payment?: number // 月供（仅展示用）

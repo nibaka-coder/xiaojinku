@@ -22,7 +22,7 @@ export default function Home(){
     return ts>=start && ts<=end ? sum+t.amount : sum
   },0)
   const cash = cashBalance(transactions,settings.cashOpening)
-  const debt = creditLiability(transactions)+liabilitiesTotal(liabilities,transactions)
+  const debt = creditLiability(transactions,Infinity,liabilities)+liabilitiesTotal(liabilities,transactions)
   const series = netWorthTrend(lastNMonths(count),transactions,liabilities,settings.cashOpening)
   const values = series.map(p=>p.net)
   const min = Math.min(...values)

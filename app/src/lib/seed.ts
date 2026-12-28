@@ -27,19 +27,8 @@ export interface InitialState {
 export function getInitialState(): InitialState {
   const now = nowLocalISO()
 
-  // 负债：信用贷款（单一资金池，余额由交易推导）+ 长期负债（车贷，余额=本金−已还）
+  // 新账本只管理手动添加的贷款。
   const liabilities: Liability[] = [
-    {
-      id: 'credit_pool',
-      name: '信用贷款',
-      kind: 'credit',
-      balance: 0,
-      currency: 'CNY',
-      icon: '💳',
-      note: '信用卡 / 花呗等',
-      created_at: now,
-      updated_at: now,
-    },
     {
       id: uid('liab_'),
       name: '车贷',

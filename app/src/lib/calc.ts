@@ -24,7 +24,8 @@ export function cashBalance(txns: Transaction[], cashOpening: number, endTs = In
 }
 
 // 信用贷款负债（单一资金池）= 信用消费 − 指向信用池的已还款
-export function creditLiability(txns: Transaction[], endTs = Infinity): number {
+export function creditLiability(txns: Transaction[], endTs = Infinity, liabilities: Liability[] = []): number {
+  if (liabilities.some(l=>l.kind==='credit' && l.creditClosedAt && Date.parse(l.creditClosedAt)<=endTs)) return 0
   let creditExp = 0
   let repay = 0
   for (const t of txns) {
@@ -41,7 +42,7 @@ export function creditLiability(txns: Transaction[], endTs = Infinity): number {
 
 // 单个负债的当前待还：信用池由交易推导，贷款 = 本金 − 已还
 export function liabilityCurrentBalance(l: Liability, txns: Transaction[], endTs = Infinity): number {
-  if (l.kind === 'credit') return creditLiability(txns, endTs)
+  if (l.kind === 'credit') return creditLiability(txns, endTs, [l])
   // 该负债尚未创建时，不参与历史时点的负债计算
   if (endTs !== Infinity && l.created_at && new Date(l.created_at).getTime() > endTs) return 0
   let repaid = 0
@@ -69,7 +70,7 @@ export function netWorth(
   liabilities: Liability[],
   cashOpening: number
 ): number {
-  return cashBalance(txns, cashOpening) - creditLiability(txns) - liabilitiesTotal(liabilities, txns)
+  return cashBalance(txns, cashOpening) - creditLiability(txns, Infinity, liabilities) - liabilitiesTotal(liabilities, txns)
 }
 
 // ===== 投资管理 =====
@@ -626,7 +627,7 @@ export function netWorthTrend(
   return months.map((m) => {
     const { end } = monthRange(m)
     const cash = cashBalance(txns, cashOpening, end)
-    const debt = creditLiability(txns, end) + liabilitiesTotal(liabilities, txns, end)
+    const debt = creditLiability(txns, end, liabilities) + liabilitiesTotal(liabilities, txns, end)
     return {
       ym: m,
       net: cash - debt,

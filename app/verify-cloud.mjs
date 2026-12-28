@@ -93,6 +93,8 @@ try{
   assert.equal((await send(second,second.data,{baseRevision:first.revision})).status,409)
   const remote=structuredClone(second.data)
   remote.settings.cashOpening+=100
+  remote.liabilities.push({id:'credit_pool',kind:'credit',name:'旧信用账户',balance:0,currency:'CNY'})
+  remote.transactions.push({id:'legacy-card',type:'expense',amount:150,currency:'CNY',fund_source:'credit',datetime:'2025-07-10T12:00:00'})
   remote.securities=[{id:'fixture',code:'X',name:'模拟旧持仓',currency:'HKD',market:'hk',secid:'116.X'}]
   const trade={security_id:'fixture',datetime:'2025-06-11T15:00:00',currency:'HKD',price:5.24,fee:0.1}
   remote.investTxns=[
@@ -105,7 +107,11 @@ try{
   await version(3)
   await route('balance','[data-cash]')
   await text('12,445.00')
-  await adjust(15000)
+  await p.evaluate(()=>{location.hash='/liabilities'})
+  await click('[data-close-credit]')
+  await p.type('[aria-label="停用时实际现金余额"]','15000')
+  await click('.debt-page .fixed .btn-primary')
+  assert.equal(await p.$('.credit-card'),null)
   const concurrent=await head()
   assert.equal((await send(concurrent,remote)).status,200)
   await text('核对账本版本')
@@ -119,6 +125,11 @@ try{
   await sync()
   await version(6)
   const retained=await head()
+  assert(retained.data.liabilities.at(-1).creditClosedAt)
+  assert.deepEqual(retained.data.transactions.slice(0,-1),remote.transactions)
+  assert.equal(retained.data.transactions.at(-1).amount,2555)
+  assert.equal(retained.data.transactions.at(-1).is_balance_adjustment,true)
+  console.log('PASS credit retirement and one adjustment sync together without altering legacy rows')
   assert.deepEqual(retained.data.securities,remote.securities)
   assert.deepEqual(retained.data.investTxns,remote.investTxns)
   assert.deepEqual(retained.data.settings.hkdRate,remote.settings.hkdRate)
