@@ -237,6 +237,17 @@ try {
     assert.equal(await page.$$eval('.ledger-row',a=>a.length),1)
     await page.click('.ledger-row')
     await page.click('.ledger-info button')
+    if(term==='模拟贷款'){
+      const amount='.ledger-info input[placeholder="0.00"]'
+      await page.$eval(amount,e=>e.select())
+      await page.keyboard.type('3000.01')
+      assert(await page.$eval('.ledger-info .btn-primary',e=>e.disabled))
+      await page.$eval(amount,e=>e.select())
+      await page.keyboard.type('3000')
+      assert(!await page.$eval('.ledger-info .btn-primary',e=>e.disabled))
+      await page.$eval(amount,e=>e.select())
+      await page.keyboard.type('300')
+    }
     await page.type('.ledger-info input[placeholder="可选"]','模拟备注')
     await page.$eval('.ledger-info .btn-primary',e=>e.scrollIntoView({block:'center'}))
     await page.click('.ledger-info .btn-primary')

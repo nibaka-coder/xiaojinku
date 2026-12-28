@@ -101,7 +101,14 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
   const validSchedule = !!amortizeStartYm && Number.isSafeInteger(+amortizeMonths) && +amortizeMonths>0 &&
     Number(amortizeStartYm.slice(0,4))*12+Number(amortizeStartYm.slice(5))+Number(amortizeMonths)-1<=120000
   const validSelection = isRepayMode ? !!selectedLiability : activeCats.some(c=>c.id===categoryId)
-  const excess=quick&&isRepayMode&&selectedLiability&&Math.round(amount*100)>Math.round(liabilityCurrentBalance(selectedLiability,transactions)*100)
+  // 修改还款时先扣除这笔旧记录，再核对可还金额。历史超额记录仍允许改备注或调低。
+  const limit=useMemo(()=>{
+    if(!selectedLiability)return undefined
+    if(isRepayMode)return liabilityCurrentBalance(selectedLiability,transactions)
+    if(!original?.is_repayment)return undefined
+    return Math.max(original.amount,liabilityCurrentBalance(selectedLiability,transactions.filter(t=>t.id!==original.id)))
+  },[selectedLiability,isRepayMode,original,transactions])
+  const excess=limit!==undefined&&Math.round(amount*100)>Math.round(limit*100)
   const canSave = !excess && !stale && amount>0 && validAmount && !!date && (special || validSelection ||
     (!!original && original.type===type && !original.category_id && !categoryId)) && (!canAmortize || validSchedule)
   const months = Math.max(1, Math.floor(Number(amortizeMonths) || 0))
@@ -137,6 +144,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
 
   const submit = () => {
     if (!canSave || submitted.current) return
+    if(limit!==undefined&&(useStore.getState().liabilities!==liabilities||useStore.getState().transactions!==transactions))return
     if(editId && useStore.getState().transactions.find(t=>t.id===editId)!==original)return
     const dt = original ? date+original.datetime.slice(10) : `${date}T${nowLocalISO().slice(11)}`
     const base = {

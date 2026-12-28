@@ -1,21 +1,29 @@
 import type { DeviceSettings, ExportData, LedgerSettings, Settings } from '@/types'
 import { EXPORT_FORMAT_VERSION } from '@/types'
 
+const timestamp=(v:unknown)=>typeof v==='string'&&Number.isFinite(Date.parse(v))
+const currency=(v:unknown)=>v==='CNY'||v==='USD'||v==='HKD'
 export function checkBackup(d:ExportData){
-  if(d?.app!=='xiaojinku'||d.version!==EXPORT_FORMAT_VERSION||!Number.isFinite(Date.parse(d.exported_at))
+  if(d?.app!=='xiaojinku'||d.version!==EXPORT_FORMAT_VERSION||!timestamp(d.exported_at)
     ||!Number.isFinite(d.settings?.cashOpening)||!Number.isFinite(d.settings?.fxRate?.rate)
     ||!Number.isFinite(d.settings?.hkdRate?.rate))return false
   for(const rows of [d.transactions,d.categories,d.liabilities,d.securities,d.investTxns]){
     if(!Array.isArray(rows)||rows.some(r=>typeof r?.id!=='string'||!r.id)
       ||new Set(rows.map(r=>r.id)).size!==rows.length)return false
   }
-  return d.transactions.every(t=>Number.isFinite(t.amount)&&Number.isFinite(Date.parse(t.datetime))
+  return d.transactions.every(t=>Number.isFinite(t.amount)&&timestamp(t.datetime)&&currency(t.currency)
+    &&[t.note,t.payee,t.category_id,t.liability_id].every(v=>v==null||typeof v==='string')
+    &&[t.is_balance_adjustment,t.is_repayment,t.is_investment_transfer].every(v=>v==null||typeof v==='boolean')
     &&['income','expense'].includes(t.type)&&['cash','credit'].includes(t.fund_source)
     &&(!t.is_balance_adjustment||(t.fund_source==='cash'&&!t.is_repayment&&!t.is_investment_transfer&&t.amount>0)))
     &&d.categories.every(c=>typeof c.name==='string'&&typeof c.icon==='string'&&['income','expense'].includes(c.type))
     &&d.liabilities.every(l=>typeof l.name==='string'&&Number.isFinite(l.balance)&&['loan','credit'].includes(l.kind))
-    &&d.securities.every(s=>typeof s.name==='string'&&typeof s.code==='string')
-    &&d.investTxns.every(t=>Number.isFinite(t.shares)&&Number.isFinite(t.price)&&Number.isFinite(Date.parse(t.datetime)))
+    &&d.securities.every(s=>typeof s.name==='string'&&typeof s.code==='string'&&currency(s.currency))
+    &&d.investTxns.every(t=>Number.isFinite(t.shares)&&Number.isFinite(t.price)&&timestamp(t.datetime)
+      &&typeof t.security_id==='string'&&!!t.security_id&&currency(t.currency)&&Number.isFinite(t.fee)
+      &&['buy','sell','dividend','split'].includes(t.type)
+      &&(t.matchedLots==null||(Array.isArray(t.matchedLots)&&t.matchedLots.every(l=>
+        typeof l?.lotId==='string'&&!!l.lotId&&Number.isFinite(l.shares)&&l.shares>0))))
 }
 
 /**

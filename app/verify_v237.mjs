@@ -7,6 +7,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { pathToFileURL } from 'node:url'
 import puppeteer from 'puppeteer-core'
+import {execFileSync} from 'node:child_process'
 
 let pass = 0
 let fail = 0
@@ -20,10 +21,14 @@ const near = (a, b, eps = 0.01) => Math.abs(a - b) < eps
 console.log('\n=== A) 净资产口径 ===')
 const out = path.join(os.tmpdir(), `calc_v232_${Date.now()}.mjs`)
 await esbuild.build({
-  entryPoints: ['src/lib/calc.ts'], bundle: true, format: 'esm', platform: 'node',
+  ...(process.argv.includes('--baseline')?{stdin:{
+    contents:execFileSync('git',['show','bc775cf353f8b80eb06b9f4334220bfaabf42903:app/src/lib/calc.ts'],{encoding:'utf8'}),
+    loader:'ts',resolveDir:process.cwd()
+  }}:{entryPoints: ['src/lib/calc.ts']}), bundle: true, format: 'esm', platform: 'node',
   outfile: out, alias: { '@': path.resolve('src') },
 })
 const C = await import(pathToFileURL(out).href)
+fs.unlinkSync(out)
 
 const now = '2026-06-15T00:00:00.000Z'
 const txn = (o) => ({ id: o.id ?? 't' + Math.random(), datetime: now, type: o.type ?? 'expense',
@@ -106,9 +111,13 @@ console.log('\n=== A2) 实际收付 / 摊销成本口径分离 ===')
 }
 
 // ===== B) 真渲染 =====
+if(process.argv.includes('--calc-only')){
+  console.log(`V3 calculation checks: ${pass} passed, ${fail} failed`)
+  process.exit(fail?1:0)
+}
 console.log('\n=== B) 真渲染 ===')
 const dist = path.resolve('dist')
-const shots = path.resolve('../.workbuddy/ui-shots-v237')
+const shots = path.resolve(process.env.SHOTS||'../.workbuddy/ui-shots-v237')
 fs.mkdirSync(shots, { recursive: true })
 const server = http.createServer((req, res) => {
   const p = decodeURIComponent(req.url.split('?')[0])
@@ -132,6 +141,19 @@ const browser = await puppeteer.launch({
   headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'],
 })
 const page = await browser.newPage()
+await page.setRequestInterception(true)
+page.on('request',r=>{
+  const url=new URL(r.url())
+  if(url.origin===new URL(base).origin)return r.continue()
+  // 隔离行情与分红接口；只模拟无数据的响应，未知外部请求仍失败。
+  if(!['qt.gtimg.cn','push2.eastmoney.com','datacenter-web.eastmoney.com','web.ifzq.gtimg.cn',
+    'open.er-api.com','api.exchangerate-api.com'].includes(url.hostname))return r.abort()
+  const cb=url.searchParams.get('cb')
+  const script=r.resourceType()==='script'
+  return r.respond({status:200,headers:{'Access-Control-Allow-Origin':'*'},
+    contentType:script?'application/javascript':'application/json',
+    body:script?(cb&&/^\w+$/.test(cb)?`${cb}({data:null})`:';'):'{"data":null}'})
+})
 const errors = []
 page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message))
 page.on('console', (m) => {
