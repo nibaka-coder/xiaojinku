@@ -3,7 +3,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { idbStorage } from '@/lib/storage'
 import { uid } from '@/lib/id'
 import { nowLocalISO } from '@/lib/date'
-import {cashBalance, creditLiability} from '@/lib/calc'
+import { creditLiability } from '@/lib/calc'
 import { hashPin } from '@/lib/pin'
 import { getInitialState, type InitialState } from '@/lib/seed'
 import { ledgerSettingsOf, deviceSettingsOf } from '@/lib/ledger'
@@ -40,7 +40,7 @@ interface AppState extends InitialState {
   addTransaction: (data: NewTransaction) => void
   updateTransaction: (data: UpdateTransaction) => void
   deleteTransaction: (id: string) => void
-  closeCredit: (actualCents:number) => void
+  closeCredit: () => void
 
   setDefaultCurrency: (c: Currency) => void
   setTheme: (t: ThemeMode) => void
@@ -140,27 +140,16 @@ export const useStore = create<AppState>()(
           transactions: s.transactions.filter((t) => t.id !== id),
         })),
 
-      closeCredit: (actualCents) => {
-        const {transactions,liabilities,settings}=get()
-        const delta=actualCents-Math.round(cashBalance(transactions,settings.cashOpening)*100)
-        if(!Number.isSafeInteger(actualCents)||!Number.isSafeInteger(delta)
-          ||creditLiability(transactions,Infinity,liabilities)<=0)return
+      closeCredit: () => {
+        const {transactions,liabilities}=get()
+        if(creditLiability(transactions,Infinity,liabilities)<=0)return
         const now=touch()
         // 部分旧备份只有信用流水，没有对应的信用池记录。
         const archived:Liability[]=liabilities.some(l=>l.kind==='credit')
           ? liabilities.map(l=>l.kind==='credit'?{...l,creditClosedAt:now,updated_at:now}:l)
           : [...liabilities,{id:uid('liab_'),kind:'credit',name:'旧信用账户',balance:0,currency:'CNY',
               created_at:now,updated_at:now,creditClosedAt:now}]
-        // 同一次持久化与同步提交停用时间和可选差额，不构造虚假还款。
-        set({
-          liabilities:archived,
-          transactions:delta===0?transactions:[...transactions,{
-            id:uid('txn_'),datetime:now,created_at:now,updated_at:now,
-            type:delta>0?'income':'expense',amount:Math.abs(delta)/100,currency:'CNY',
-            fund_source:'cash',is_balance_adjustment:true,note:'停止信用管理时校准现金',
-          }],
-          settings:{...settings,isSeed:false},
-        })
+        set({liabilities:archived})
       },
 
       setDefaultCurrency: (c) =>

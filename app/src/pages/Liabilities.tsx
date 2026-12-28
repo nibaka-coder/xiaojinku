@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Glyph, Icon } from '@/components/Icon'
 import { useStore } from '@/store/useStore'
-import { cashBalance, creditLiability, liabilitiesTotal, liabilityCurrentBalance } from '@/lib/calc'
+import { creditLiability, liabilitiesTotal, liabilityCurrentBalance } from '@/lib/calc'
 import { fmtDate, monthRange, ym } from '@/lib/date'
 import { fmtCNY } from '@/lib/money'
 import { hideSummary } from '@/lib/privacy'
@@ -80,52 +80,13 @@ function Payments({rows,hidden}:{rows:Transaction[];hidden:boolean}){
   </details>
 }
 
-function CloseCredit({close}:{close:()=>void}){
-  const {transactions,liabilities,settings}=useStore()
-  const [base]=useState(()=>({transactions,liabilities,opening:settings.cashOpening}))
-  const [value,input]=useState('')
-  const cash=cashBalance(base.transactions,base.opening)
-  const loans=liabilitiesTotal(base.liabilities,base.transactions)
-  const credit=creditLiability(base.transactions,Infinity,base.liabilities)
-  const stale=transactions!==base.transactions||liabilities!==base.liabilities||settings.cashOpening!==base.opening
-  const cents=Math.round(Number(value)*100)
-  const difference=cents-Math.round(cash*100)
-  const valid=!stale&&validMoney(value.replace(/^-/,''))
-    &&Number.isSafeInteger(cents)&&Number.isSafeInteger(difference)
-  function save(){
-    const s=useStore.getState()
-    if(!valid||s.transactions!==base.transactions||s.liabilities!==base.liabilities||s.settings.cashOpening!==base.opening)return
-    s.closeCredit(cents)
-    close()
-  }
-  return <Modal title="停止信用管理" onClose={close} footer={<>
-    <button className="btn btn-ghost" onClick={close}>取消</button>
-    <button className="btn btn-primary" disabled={!valid} onClick={save}>确认停用</button>
-  </>}>
-    <div className="space-y-3 text-sm">
-      <p>停用后，旧信用待还 {fmtCNY(credit)} 将从总负债中移除。历史流水保留，不会补记还款。</p>
-      <p className="text-sub">今后刷卡直接记普通支出，归还这笔卡款时无需再记。如果仍有欠款，请先核对，避免高估净资产。</p>
-      <div className="debt-line">账面现金<b>{fmtCNY(cash)}</b></div>
-      <label className="block">实际现金余额（元）
-        <input className="input mt-2" aria-label="停用时实际现金余额" inputMode="decimal"
-          value={value} placeholder="银行卡、微信、支付宝及现金合计" onChange={e=>input(e.target.value)}/>
-      </label>
-      {stale?<p role="alert">账本已变化，请取消后重新核对。</p>:valid?<div className="space-y-2">
-        <p>{difference?`新增一笔余额校准 ${fmtCNY(difference/100,{sign:true})}，不计入收支。`:'现金不变，不新增流水。'}</p>
-        <div className="debt-line">停用后总负债<b>{fmtCNY(loans)}</b></div>
-        <div className="debt-line">停用后净资产<b>{fmtCNY(cents/100-loans)}</b></div>
-      </div>:value&&<p role="alert">请输入有效余额，最多两位小数。</p>}
-      <small className="block">停用会随账本同步，无法直接撤销。请先导出备份。</small>
-    </div>
-  </Modal>
-}
-
 export default function Liabilities(){
   const liabilities=useStore(s=>s.liabilities)
   const transactions=useStore(s=>s.transactions)
   const [hidden,hide]=useState(hideSummary)
   const [editor,edit]=useState<{loan?:Liability}>()
-  const [closing,setClosing]=useState(false)
+  const [closing,setClosing]=useState<{transactions:Transaction[];liabilities:Liability[]}>()
+  const stale=closing&&(closing.transactions!==transactions||closing.liabilities!==liabilities)
   const current=ym(new Date())
   const {loans,credit,total,byId,monthly,other}=useMemo(()=>{
     const loans=liabilities.filter(l=>l.kind==='loan')
@@ -193,7 +154,8 @@ export default function Liabilities(){
           <div><b>旧信用账户</b><small className="block">按历史信用消费和还款汇总</small></div></div>
         <div className="debt-line loan-left">待还金额 <b>{money(credit)}</b></div>
         <Payments rows={creditRows} hidden={hidden}/>
-        {!hidden&&<button className="mt-3 text-sm font-medium text-accent" data-close-credit onClick={()=>setClosing(true)}>停止信用管理 ›</button>}
+        {!hidden&&<button className="mt-3 text-sm font-medium" style={{color:'var(--danger-text)'}}
+          data-close-credit onClick={()=>setClosing({transactions,liabilities})}>删除信用账户</button>}
       </section>}
     </div>
     {!loans.length&&!hasCredit&&<p className="card text-center text-sub text-sm">暂无负债账户</p>}
@@ -201,6 +163,16 @@ export default function Liabilities(){
       <Payments rows={other} hidden={hidden}/></section>}
     <button className="debt-add" onClick={()=>edit({})}><Icon name="plus" size={18}/>添加负债</button>
     {editor&&<LoanEditor loan={editor.loan} close={()=>edit(undefined)}/>}
-    {closing&&!hidden&&<CloseCredit close={()=>setClosing(false)}/>}
+    {closing&&!hidden&&<ConfirmDialog open danger title="确认删除信用账户？"
+      message={stale?'账本已变化，本次未删除。请关闭后重新核对。':<>
+        总负债将减少 {fmtCNY(credit)}，净资产将增加 {fmtCNY(credit)}。
+        <span className="block mt-2">现金余额不变，保留所有历史流水，不新增还款或校准记录。</span>
+        <span className="block mt-2">删除会随账本同步，无法直接撤销。</span>
+      </>}
+      confirmText={stale?'关闭':'确认删除'} onCancel={()=>setClosing(undefined)}
+      onConfirm={()=>{
+        const s=useStore.getState()
+        if(s.transactions===closing.transactions&&s.liabilities===closing.liabilities)s.closeCredit()
+      }}/>}
   </div>
 }
