@@ -18,6 +18,46 @@ main.vault-width {padding-block:28px 60px}
 .vault-row+.vault-row {border-top:1px solid var(--border)}
 .vault-row>span {padding:10px;color:var(--accent-strong);background:var(--accent-soft);border-radius:12px}
 .vault-row b {max-width:48%}
+.debt-page {max-width:960px;margin:auto;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.debt-page .card {padding:20px;border-radius:18px;box-shadow:0 2px 5px #17212e03}
+.debt-line,.debt-total button,.loan-title,.debt-add,.loan-history div,.loan-actions,.loan-actions a {display:flex;align-items:center;gap:10px}
+.debt-line,.loan-history div {justify-content:space-between}
+.debt-page small,.loan-history {font-size:13px;color:var(--text-sub)}
+.debt-page>.debt-line {margin:22px 2px 12px}
+.debt-page h2 {font-weight:650;font-size:17px}
+.debt-total button {font-size:14px;min-height:32px}
+.debt-total strong {display:block;margin:4px 0 18px;font-size:clamp(27px,6vw,36px);letter-spacing:-.7px}
+.debt-total .debt-line,.loan-left {border-top:1px solid var(--border);padding-top:15px;font-size:14px}
+.debt-total b,.loan-actions a,.loan-history summary {color:var(--accent-strong)}
+.debt-grid {display:grid;grid-template-columns:minmax(0,1fr);gap:14px;align-items:start}
+.loan-title {width:100%;text-align:left;gap:12px}
+.loan-icon,.loan-form button {display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--accent-soft);color:var(--accent-strong)}
+.credit-card .loan-icon {background:var(--credit-soft);color:var(--credit-text)}
+.loan-left {margin-top:16px;color:var(--text-sub)}
+.loan-left b {font-size:18px;color:var(--text);max-width:68%;text-align:right}
+.loan-card progress {display:block;appearance:none;width:100%;height:7px;margin:14px 0 8px;border:0;border-radius:8px;background:var(--border);overflow:hidden;accent-color:var(--accent)}
+.loan-card progress::-webkit-progress-bar {background:transparent}
+.loan-card progress::-webkit-progress-value {background:var(--accent);border-radius:8px}
+.loan-card progress::-moz-progress-bar {background:var(--accent)}
+.loan-actions {align-items:baseline;flex-wrap:wrap;gap:0 10px}
+.loan-actions:not(:empty),.credit-card details {margin-top:10px}
+.loan-actions a {margin-left:auto;gap:2px;font-size:14px;line-height:42px;font-weight:600}
+.loan-history {min-width:0;flex:1}
+.loan-history[open] {flex-basis:100%}
+.loan-history summary {cursor:pointer;line-height:42px}
+.loan-history div {border-top:1px solid var(--border);padding-block:10px}
+.loan-history b {max-width:46%}
+.debt-add {justify-content:center;width:100%;margin-top:16px;min-height:50px;border-radius:14px;font-size:15px;font-weight:600;background:var(--accent-soft);color:var(--accent-strong)}
+.loan-form label {display:block;font-size:13px;color:var(--text-sub);min-width:0}
+.loan-form input {min-width:0;margin-top:6px;font-size:16px}
+.loan-form button {background:var(--card-2);width:min(12vw,42px);color:var(--text-sub)}
+.loan-form button[aria-pressed=true] {background:var(--accent-soft);color:var(--accent-strong);outline:1px solid var(--accent)}
+.debt-page :is(.btn-danger,.btn-ghost,.btn-primary) {padding:10px 14px;border-radius:12px}
+.debt-page :is(input,button,summary,a) {scroll-margin-block:84px 108px}
+@media(min-width:768px){
+  .debt-grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:20px}
+  .debt-page .card {padding:24px}
+}
 .ledger {max-width:850px;margin:auto;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 .ledger .card {box-shadow:0 2px 5px #17212e03;border-radius:18px}
 .ledger-period,.ledger-search,.ledger-range,.ledger-row,.ledger-day,.ledger-totals,.ledger-search button {display:flex;align-items:center;gap:10px}

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Glyph, Icon } from '@/components/Icon'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useStore } from '@/store/useStore'
 import Modal from '@/components/Modal'
 import { todayDateISO, nowLocalISO } from '@/lib/date'
@@ -33,16 +33,19 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
   const categories = useStore((s) => s.categories)
   const transactions = useStore((s) => s.transactions)
   const liabilities = useStore((s) => s.liabilities)
+  const location=useLocation()
+  const requestedLoan=quick ? location.state?.loanId : undefined
+  const initialLoan=liabilities.find(l=>l.kind==='loan'&&l.id===requestedLoan)
   const addTransaction = useStore((s) => s.addTransaction)
   const updateTransaction = useStore((s) => s.updateTransaction)
   const deleteTransaction = useStore((s) => s.deleteTransaction)
 
-  const [mode, setMode] = useState<Mode>('expense')
+  const [mode, setMode] = useState<Mode>(requestedLoan?'repayment':'expense')
   // 还款档写出的交易仍是 expense，仅以 is_repayment + liability_id 区分
   const type: TxnType = mode === 'income' ? 'income' : 'expense'
-  const [amountStr, setAmountStr] = useState('')
+  const [amountStr, setAmountStr] = useState(()=>initialLoan?.monthly_payment?String(initialLoan.monthly_payment):'')
   const [categoryId, setCategoryId] = useState('')
-  const [repayLiabilityId, setRepayLiabilityId] = useState('')
+  const [repayLiabilityId, setRepayLiabilityId] = useState<string>(initialLoan?.id??'')
   const [payee, setPayee] = useState('')
   const [note, setNote] = useState('')
   const [date, setDate] = useState(todayDateISO())
@@ -98,7 +101,8 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
   const validSchedule = !!amortizeStartYm && Number.isSafeInteger(+amortizeMonths) && +amortizeMonths>0 &&
     Number(amortizeStartYm.slice(0,4))*12+Number(amortizeStartYm.slice(5))+Number(amortizeMonths)-1<=120000
   const validSelection = isRepayMode ? !!selectedLiability : activeCats.some(c=>c.id===categoryId)
-  const canSave = !stale && amount>0 && validAmount && !!date && (special || validSelection ||
+  const excess=quick&&isRepayMode&&selectedLiability&&Math.round(amount*100)>Math.round(liabilityCurrentBalance(selectedLiability,transactions)*100)
+  const canSave = !excess && !stale && amount>0 && validAmount && !!date && (special || validSelection ||
     (!!original && original.type===type && !original.category_id && !categoryId)) && (!canAmortize || validSchedule)
   const months = Math.max(1, Math.floor(Number(amortizeMonths) || 0))
   const perMonth = canAmortize && months > 0 ? amount / months : 0
@@ -128,7 +132,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
   const chooseLiability = (l: (typeof loanLiabilities)[number]) => {
     markDirty?.()
     setRepayLiabilityId(l.id)
-    if (l.monthly_payment) setAmountStr(String(l.monthly_payment))
+    if(l.id!==repayLiabilityId)setAmountStr(l.monthly_payment?String(l.monthly_payment):'')
   }
 
   const submit = () => {
@@ -210,6 +214,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
           />
         </div>
         {amountStr&&!validAmount&&<p className="field-error">请输入有效金额，最多保留两位小数</p>}
+        {excess&&<p role="alert" className="field-error">还款金额超过剩余本金，请核对金额。</p>}
       </div>
 
       {special?null:isRepayMode ? (
@@ -224,6 +229,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
                   <button
                     key={l.id}
                     type="button"
+                    aria-pressed={repayLiabilityId===l.id}
                     onClick={() => chooseLiability(l)}
                     className="flex w-full items-center justify-between gap-3 px-3 py-2.5 rounded-xl border text-sm text-left"
                     style={
