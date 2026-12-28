@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { Glyph } from '@/components/Icon'
 import type { EChartsOption } from 'echarts'
 import { useStore } from '@/store/useStore'
@@ -39,6 +39,21 @@ function useDark() {
   return dark
 }
 
+function DetailTitle({title,help,id}:{title:string;help:string;id?:string}) {
+  const [open,setOpen]=useState(false)
+  const hint=useId()
+  return <>
+    <h2 id={id} className="stats-heading">
+      {title}
+      <button type="button" aria-label={`${title}说明`} aria-controls={hint} aria-expanded={open}
+        onClick={()=>setOpen(!open)} onKeyDown={e=>{if(e.key==='Escape')setOpen(false)}}>
+        <span aria-hidden="true">?</span>
+      </button>
+    </h2>
+    <p className="stats-hint" id={hint} hidden={!open}>{help}</p>
+  </>
+}
+
 export default function Statistics() {
   const transactions = useStore((s) => s.transactions)
   const categories = useStore((s) => s.categories)
@@ -46,6 +61,7 @@ export default function Statistics() {
   const curYm = ym(new Date())
   const [range, setRange] = useState<RangeKey>('month')
   const [details, setDetails] = useState(false)
+  const [allRanks,setAllRanks]=useState(false)
   function openDetail(id:string) {
     setDetails(true)
     requestAnimationFrame(()=>document.getElementById(id)?.scrollIntoView({block:'start'}))
@@ -182,13 +198,13 @@ export default function Statistics() {
 
   return (
     <div className="vault-stats space-y-4">
-      <div className="flex justify-between items-center gap-2">
+      <div className="stats-controls flex justify-between items-center gap-2">
         <select aria-label="统计周期" className="bg-transparent font-semibold text-sm" value={range} onChange={e=>setRange(e.target.value as RangeKey)}>
           {RANGES.map(r=><option key={r.key} value={r.key}>{r.key==='month'?periodDisplay:r.label}</option>)}
         </select>
         <div className="seg" aria-label="统计视图">
           {['概览','明细'].map((name,i)=><button key={name} aria-pressed={details===!!i}
-            className={`seg-item ${details===!!i?'seg-item-active':''}`} onClick={()=>setDetails(!!i)}>{name}</button>)}
+            className={`seg-item ${details===!!i?'seg-item-active':''}`} onClick={()=>{setDetails(!!i);window.scrollTo(0,0)}}>{name}</button>)}
         </div>
       </div>
 
@@ -247,8 +263,10 @@ export default function Statistics() {
         <button className="card flex justify-between text-sm" onClick={()=>openDetail('stats-cash')}>
           现金净结余 <b>{fmtMoney(actual.net-loanRepayment,'CNY')} ›</b>
         </button>
-      </div> : <>
-      <section className="card grid grid-cols-3 gap-2 text-center">
+      </div> : <div className="stats-detail" key={`${rangeStart}-${rangeEnd}`}>
+      <section className="card">
+        <DetailTitle title="收支汇总" help="按交易发生时间统计。收入减去支出就是收支结余。投资划转和还款不计入日常收支，分期摊销的支出在付款时全额计入。"/>
+        <div className="stats-amounts">
         <div>
           <div className="text-xs text-faint">{periodLabel}收入</div>
           <div className="font-semibold" style={{ color: 'var(--income-text)' }}>{fmtMoney(actual.income, 'CNY')}</div>
@@ -263,21 +281,12 @@ export default function Statistics() {
             {fmtMoney(actual.net, 'CNY', { sign: true })}
           </div>
         </div>
+        </div>
       </section>
-      <p className="text-xs text-faint -mt-2">按实际收付计算；还款与摊销成本另表列示。</p>
 
       {/* 现金净结余：还款作为显式减数单独列示，不动收支结余与成本口径 */}
       <section className="card">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 id="stats-cash" className="font-medium text-main">现金净结余</h2>
-          <span className="text-xs text-faint shrink-0 tabular-nums">{periodDisplay}</span>
-        </div>
-        <div className="text-xs text-faint mt-0.5">现金口径 · 实际收付</div>
-
-        <div className="flex justify-between text-xs text-faint mt-3 pb-1.5 border-b border-card-2">
-          <span>项目</span>
-          <span>金额</span>
-        </div>
+        <DetailTitle id="stats-cash" title="现金净结余" help="现金净结余 = 收支结余 − 长期负债还款。信用消费已在消费时计入支出，还信用卡时不会重复扣减。投资划转会改变现金余额，不计入此项。"/>
         <div className="flex justify-between text-sm pt-2">
           <span className="text-sub">收支结余</span>
           <span className="tabular-nums">{fmtMoney(actual.net, 'CNY', { sign: true })}</span>
@@ -296,25 +305,13 @@ export default function Statistics() {
           </span>
         </div>
 
-        <div className="mt-3 pt-3 border-t border-card-2 text-xs text-faint">
-          筹资性流出，冲减负债，不计入支出与摊销成本。
-        </div>
       </section>
 
       {/* 摊销成本明细：结构化成本口径表，紧跟三格与现金净结余 */}
       <section className="card">
-        <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-medium text-main">摊销成本明细</h2>
-          <span className="text-xs text-faint shrink-0 tabular-nums">{periodDisplay}</span>
-        </div>
-        <div className="text-xs text-faint mt-0.5">成本口径 · 备查</div>
-
-        <div className="flex justify-between text-xs text-faint mt-3 pb-1.5 border-b border-card-2">
-          <span>项目</span>
-          <span>金额</span>
-        </div>
+        <DetailTitle title="摊销成本明细" help="本期成本 = 实际支出 + 摊销调整。比如年费 1,200 元分 12 个月摊销，每月计入 100 元。摊销只用于分析成本，不改变现金余额、收支结余或净资产。"/>
         <div className="flex justify-between text-sm pt-2">
-          <span className="text-sub">本期摊销成本</span>
+          <span className="text-sub">本期成本</span>
           <span className="font-semibold tabular-nums">{fmtMoney(costExpense, 'CNY')}</span>
         </div>
         <div className="flex justify-between text-sm pt-2">
@@ -326,12 +323,12 @@ export default function Statistics() {
           <span className="tabular-nums">{fmtMoney(costExpense - actual.expense, 'CNY', { sign: true })}</span>
         </div>
 
-        <div className="mt-3 pt-3 border-t border-card-2">
+        {amortItems.length>0 ? <details className="stats-fold">
+          <summary>摊销项目 · {amortItems.length} 笔</summary>
           <div className="flex justify-between text-xs text-faint">
             <span>摊销项目</span>
             <span>每月 / 期数 · 本期计入</span>
           </div>
-          {amortItems.length > 0 ? (
             <div className="mt-1 space-y-1">
               {amortItems.map(({ t, perMonth, inRange }) => (
                 <div key={t.id} className="flex items-start justify-between gap-3 text-sm py-1">
@@ -350,18 +347,11 @@ export default function Statistics() {
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="text-center text-faint text-sm py-5">本期无摊销记录</div>
-          )}
-        </div>
-
-        <div className="mt-3 pt-3 border-t border-card-2 text-xs text-faint">
-          本表为成本口径备查，不影响结余、现金及净资产。
-        </div>
+        </details> : <small className="block mt-3">本期无摊销项目</small>}
       </section>
 
       <section className="card">
-        <h2 id="stats-categories" className="font-medium text-main mb-2">全部分类</h2>
+        <DetailTitle id="stats-categories" title="全部分类" help="按实际支出从高到低排列。占比以所选期间的日常总支出为基数，概览中合并的分类在这里逐项列出。"/>
         {slices.length === 0 ? (
           <div className="text-center text-faint py-10">该区间暂无支出记录</div>
         ) : (
@@ -374,6 +364,7 @@ export default function Statistics() {
                     style={{ background: s.category.color }}
                   />
                   <span className="flex-1 min-w-0 truncate text-sub">{s.category.name}</span>
+                  <small>{actual.expense?(s.amount/actual.expense*100).toFixed(1):0}%</small>
                   <span className="tabular-nums text-main shrink-0">{fmtMoney(s.amount, 'CNY')}</span>
                 </div>
               ))}
@@ -384,12 +375,12 @@ export default function Statistics() {
 
       {/* 支出排行：单笔流水 TOP10（不按分类、不摊销） */}
       <section className="card">
-        <h2 className="font-medium text-main mb-2">{periodLabel}支出排行 TOP10</h2>
+        <DetailTitle title="单笔支出排行" help="按实际支付金额列出最高的 10 笔支出。分期摊销的项目按付款全额排名，每月分摊金额可在摊销成本明细中查看。"/>
         {topList.length === 0 ? (
           <div className="text-center text-faint py-8">该区间暂无支出记录</div>
         ) : (
           <div className="space-y-1">
-            {topList.map((t, i) => {
+            {topList.slice(0,allRanks?10:3).map((t, i) => {
               const cat = t.category_id ? categories.find((c) => c.id === t.category_id) : undefined
               const isAm = isAmortized(t)
               return (
@@ -416,24 +407,24 @@ export default function Statistics() {
                 </div>
               )
             })}
+            {topList.length>3 && <button className="stats-more" aria-expanded={allRanks} onClick={()=>setAllRanks(!allRanks)}>
+              {allRanks?'收起排行':`查看其余 ${topList.length-3} 笔`}
+            </button>}
           </div>
-        )}
-        {topList.some((t) => isAmortized(t)) && (
-          <p className="text-xs text-faint mt-2">
-            标注「摊销」的支出此处显示实际支付金额，其按月分摊后的成本见上方。
-          </p>
         )}
       </section>
 
       {/* 保留逐月结余和精确金额 */}
       <section className="card">
-        <h2>逐月收支{months.length===1?' · 近6月':''}</h2>
-        {trendData.map(t=><div key={t.ym} className="py-2 border-b border-soft text-sm">
+        <details className="stats-fold">
+        <summary>逐月收支 · {trendMonths.length} 个月</summary>
+        {[...trendData].reverse().map(t=><div key={t.ym} className="py-2 border-b border-soft text-sm">
           <div className="flex justify-between"><b>{t.ym}</b>结余 {fmtMoney(t.net,'CNY')}</div>
           <small>收入 {fmtMoney(t.income,'CNY')} · 支出 {fmtMoney(t.expense,'CNY')}</small>
         </div>)}
+        </details>
       </section>
-      </>}
+      </div>}
     </div>
   )
 }

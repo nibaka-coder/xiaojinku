@@ -22,10 +22,13 @@ try {
       req.onsuccess=()=>resolve(req.result)
     })
     const tx=db.transaction('keyval','readwrite')
-    const rows=[['income',18500,'工资'],['expense',350,'加油'],['expense',25,'午餐'],['expense',500,'投资划转']]
-    const categories=['工资','交通','餐饮'].map((name,i)=>({id:String(i),name,type:rows[i][0],icon:'wallet',color:'#059669',order:i,is_system:false}))
+    const now=new Date()
+    const month=`${now.getFullYear()}-${String(now.getMonth()+1).padStart(2,'0')}`
+    const rows=[['income',18500,'工资'],['expense',180,'加油'],['expense',25,'午餐'],['expense',500,'投资划转'],['expense',120,'会员年费'],['expense',50,'日用品']]
+    const categories=['工资','交通','餐饮','划转','娱乐','购物'].map((name,i)=>({id:String(i),name,type:rows[i][0],icon:'wallet',color:['#059669','#059669','#a4b6db','#859199','#76cbb3','#efa85f'][i],order:i,is_system:false}))
     const transactions=rows.map(([type,amount,payee],i)=>({
-      id:String(i),datetime:new Date(Date.now()-i*1000).toISOString(),type,amount,payee,
+      id:String(i),datetime:`${month}-01T12:0${i}:00`,type,amount,payee,
+      ...(i===4?{amortize_start_ym:month,amortize_months:12}:{}),
       currency:'CNY',fund_source:'cash',category_id:String(i),is_investment_transfer:i===3
     }))
     tx.objectStore('keyval').put(JSON.stringify({version:6,state:{transactions,liabilities:[],categories}}),'xiaojinku-store')
@@ -60,10 +63,33 @@ try {
           },{polling:150,timeout:5000})
           await page.screenshot({path:`${process.env.SHOTS}/stats-${width}.png`})
         }
+        await page.click('.stats-overview section button')
+        await page.waitForSelector('#stats-categories')
+        await page.waitForFunction(()=>{const y=document.querySelector('#stats-categories').getBoundingClientRect().top;return y>100&&y<innerHeight-80},{timeout:2500})
+        await page.click('.stats-controls .seg button:first-child')
         await page.select('.vault-stats select','3m')
         await page.click('.vault-stats .seg button:last-child')
         await page.waitForSelector('#stats-cash')
         assert.match(await page.$eval('.vault-stats',e=>e.innerText),/摊销成本明细/)
+        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        assert.equal(await page.$$eval('.stats-hint:not([hidden])',els=>els.length),0)
+        await page.evaluate(()=>window.scrollTo(0,0))
+        if(process.env.SHOTS)await page.screenshot({path:`${process.env.SHOTS}/detail-${width}.png`})
+        await page.click('#stats-cash button')
+        assert.match(await page.$eval('.stats-hint:not([hidden])',e=>e.innerText),/长期负债还款/)
+        await page.keyboard.press('Escape')
+        assert.equal(await page.$('#stats-cash button[aria-expanded=true]'),null)
+        const expand=async selector=>{
+          const el=await page.$(selector)
+          await el.evaluate(e=>e.scrollIntoView({block:'center'}))
+          await el.click()
+        }
+        await expand('.stats-fold summary')
+        assert.match(await page.$eval('.stats-fold[open]',e=>e.innerText),/10\.00/)
+        await expand('.stats-more')
+        assert.match(await page.$eval('.stats-detail',e=>e.innerText),/午餐/)
+        await expand('.stats-detail section:last-child summary')
+        assert.equal(await page.$$eval('.stats-detail section:last-child details[open]>div',els=>els.length),3)
         await page.click('.vault-stats .seg button:first-child')
         assert.equal(await page.$eval('.vault-stats select',e=>e.value),'3m')
       }
