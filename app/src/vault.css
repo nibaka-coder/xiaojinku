@@ -150,13 +150,27 @@ main.vault-width {padding-block:28px 60px}
 .entry-sheet .entry-cats button span:first-child {display:grid;place-items:center;width:44px;height:44px;background:var(--card-2);border-radius:14px}
 .entry-sheet .entry-cats button[aria-pressed=true] {color:var(--accent-strong);font-weight:600}
 .entry-sheet .entry-cats button[aria-pressed=true] span:first-child {background:#059669;color:white}
-.entry-fields label,.entry-merchant {display:flex;align-items:center;gap:10px;font-size:14px;min-height:46px;border-top:1px solid var(--border)}
-.entry-fields input,.entry-fields span,.entry-merchant input {background:transparent;color:var(--text-sub);text-align:right;margin-left:auto;min-width:0;max-width:62%}
-.entry-fields input,.entry-merchant input {font-size:16px}
-.entry-options {border-top:1px solid var(--border);font-size:13px;color:var(--text-sub)}
-.entry-sheet .entry-options {margin-top:0}
-.entry-options summary {cursor:pointer;padding-block:12px}
-.entry-options input {min-width:0}
+.entry-fields {display:grid;gap:12px}
+.entry-fields label,.entry-options button .label {font-size:14px;font-weight:500;color:var(--text-sub);margin:0}
+.entry-fields label {display:grid;gap:5px;min-width:0}
+.entry-fields label:focus-within {color:var(--accent-strong)}
+.entry-sheet :is(.entry-fields,.entry-options) .input {
+  min-width:0;height:46px;padding:0 13px;font-size:16px;font-weight:400;text-align:left;
+  transition:border-color .16s,box-shadow .16s,background-color .16s
+}
+.entry-fields .input::placeholder {color:var(--text-faint)}
+.dark .entry-sheet :is(input[type=date],input[type=month]) {color-scheme:dark}
+.entry-sheet :is(.entry-fields,.entry-options) .input:focus {background:var(--card)}
+.entry-sheet .entry-options {margin-top:6px}
+.entry-options button {min-height:46px}
+.entry-switch {width:40px;padding:3px;border-radius:20px;background:var(--text-faint)}
+.entry-switch::after {content:"";display:block;width:18px;height:18px;border-radius:50%;background:white}
+.entry-options [aria-pressed=true] .entry-switch {background:#059669}
+.entry-options [aria-pressed=true] .entry-switch::after {transform:translateX(16px)}
+@media (prefers-reduced-motion:no-preference) {
+  .entry-switch {transition:background-color .16s}
+  .entry-switch::after {transition:transform .16s}
+}
 .entry-save {position:sticky;bottom:0;background:var(--card);padding:10px 0 calc(16px + env(safe-area-inset-bottom))}
 .entry-sheet .entry-save {margin-top:0}
 .entry-save .btn-primary {background:#047e5c;color:white;border-radius:13px;font-weight:600}

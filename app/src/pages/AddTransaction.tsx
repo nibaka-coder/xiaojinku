@@ -306,21 +306,20 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
       )}
 
       {quick&&<div className="entry-fields">
-        <label><Icon name="wallet" size={18}/>资金账户<span>现金</span></label>
-        <label><Icon name="receipt" size={18}/>日期
-          <input type="date" value={date} onChange={e=>{
+        <label>日期
+          <input className="input" type="date" value={date} onChange={e=>{
             setDate(e.target.value)
             if(!amortizeOn&&e.target.value)setAmortizeStartYm(e.target.value.slice(0,7))
           }}/>
         </label>
-        <label><Icon name="pin" size={18}/>备注<input placeholder="添加备注" value={note} onChange={e=>setNote(e.target.value)}/></label>
+        <label>备注<input className="input" placeholder="添加备注" value={note} onChange={e=>setNote(e.target.value)}/></label>
+        {!special && mode === 'expense' && (
+          <label>商户 / 对方<input className="input" value={payee} placeholder="输入商户或对方名称（选填）" onChange={e=>setPayee(e.target.value)}/></label>
+        )}
       </div>}
-      <details className={quick?'entry-options':'contents'} open={!quick||undefined} hidden={special||(quick&&mode!=='expense')}>
-      <summary className={quick?'':'hidden'}>商户与费用摊销{amortizeOn?' · 已启用':''}</summary>
-      {quick&&<label className="entry-merchant">商户 / 对方<input value={payee} placeholder="可选" onChange={e=>setPayee(e.target.value)}/></label>}
       {/* 费用摊销：一次性支出按期间分摊为每月成本（仅支出；收入与还款不显示） */}
       {!special && mode === 'expense' && (
-        <div className="space-y-2">
+        <div className={quick?'entry-options space-y-2':'space-y-2'}>
           <button
             type="button"
             aria-pressed={amortizeOn}
@@ -328,7 +327,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
             className="flex w-full items-center justify-between"
           >
             <span className="label">费用摊销</span>
-            <span
+            {quick ? <span className="entry-switch" aria-hidden="true"/> : <span
               className="text-xs px-2 py-1 rounded-full"
               style={{
                 background: amortizeOn ? 'var(--accent-soft)' : 'var(--card-2)',
@@ -336,7 +335,7 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
               }}
             >
               {amortizeOn ? '已启用' : '未启用'}
-            </span>
+            </span>}
           </button>
           {amortizeOn && (
             <>
@@ -377,7 +376,6 @@ export default function AddTransaction({onSaved,markDirty,inlineId,onFinish}:Ent
         </div>
       )}
 
-      </details>
       {!quick&&<div className="space-y-3">
         <div>
           <label className="label">日期</label>
